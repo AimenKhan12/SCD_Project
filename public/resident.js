@@ -59,7 +59,7 @@ function table(a, opts = {}) {
           ? `<button class="icon-del" title="Delete complaint" onclick="deleteComplaint(${c.id})">${ic('trash', 16)}</button>`
           : ''}</td>`
       : '';
-    return `<tr data-s="${rowKey(c)}"><td>${c.id}</td>
+    return `<tr ${rowAttrs(c)}><td>${c.id}</td>
       <td>${ic(CAT_ICON[c.category], 15)} ${esc(c.category)}</td>
       <td>${problemText(c.description)}<br><small>${day(c.created_at)} - Best time: ${esc(c.visit_time)}</small></td>
       <td class="${c.priority}">${c.priority}</td>
@@ -180,7 +180,7 @@ async function render(skipFetch = false) {
   }
 }
 
-function go(name) { if (name !== view) SEARCH = ''; view = name; render(); }
+function go(name) { if (name !== view) SEARCH = FILTER = '', SORT = 'new'; view = name; render(); }
 
 // Action chalao, message dikhao, page dobara draw karo
 async function act(fn, okMessage) {
