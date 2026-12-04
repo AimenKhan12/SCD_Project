@@ -93,33 +93,68 @@ async function api(path, method = 'GET', body) {
   return data;
 }
 
-// ===== SEARCH BAR (My Complaints / All Complaints) =====
+// ===== SEARCH + FILTER + SORT BAR (My Complaints / All Complaints) =====
 // Resident, staff aur admin teeno isi code ko use karte hain.
-let SEARCH = '';   // jo user ne likha (auto refresh par bhi bacha rehta hai)
+let SEARCH = '', FILTER = '', SORT = 'new';   // user ki choice (auto refresh par bhi bachi rehti hai)
+
+ICONS.filter = '<path d="M3 4h18l-7 8.5V20l-4-2v-5.5z"/>';
+ICONS.sort = '<path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/>';
 
 // Complaint ki searchable text: id, category, problem, status, priority, naam, room
 const rowKey = c => esc([c.id, c.category, c.description, c.status, c.priority, c.resident_name, c.staff_name, c.room].filter(Boolean).join(' ')).toLowerCase();
 
-// Search box ka HTML (table se pehle lagta hai)
-function searchBar() {
-  return `<div class="sbar">${ic('search', 17)}
-    <input id="sq" type="search" placeholder="Search complaints (e.g. cl, el, pending)..." autocomplete="off" value="${esc(SEARCH)}" oninput="SEARCH = this.value; applySearch()">
-  </div><p class="empty nores" style="display:none">No complaints found.</p>`;
+// Table row ke data-attributes (search, filter aur sort inhi se chalte hain)
+const rowAttrs = c => `data-s="${rowKey(c)}" data-st="${esc(c.status)}" data-pr="${esc(c.priority)}" data-cat="${esc(c.category)}" data-t="${new Date(c.created_at).getTime()}"`;
+
+const SORTS = [['new', 'Newest first'], ['old', 'Oldest first'], ['urgent', 'Urgent first'], ['pending', 'Pending first'], ['cat', 'Category A-Z']];
+
+// Bar ka HTML (table se pehle lagta hai). opts.noResolved = staff ke liye Resolved filter nahi
+function searchBar(opts = {}) {
+  const sel = (v, cur) => v === cur ? ' selected' : '';
+  const statuses = ['Pending', 'In Progress', ...(opts.noResolved ? [] : ['Resolved'])];
+  return `<div class="stool">
+    <div class="sbar">${ic('search', 17)}
+      <input id="sq" type="search" placeholder="Search complaints (e.g. cl, el, pending)..." autocomplete="off" value="${esc(SEARCH)}" oninput="SEARCH = this.value; applySearch()">
+    </div>
+    <div class="sright">
+      <label class="ssel" title="Filter">${ic('filter', 16)}<select id="sf" onchange="FILTER = this.value; applySearch()">
+        <option value="">All complaints</option>
+        <optgroup label="Status">${statuses.map(x => `<option value="st:${x}"${sel('st:' + x, FILTER)}>${x}</option>`).join('')}</optgroup>
+        <optgroup label="Priority">${['Urgent', 'Normal', 'Low'].map(x => `<option value="pr:${x}"${sel('pr:' + x, FILTER)}>${x} priority</option>`).join('')}</optgroup>
+      </select></label>
+      <label class="ssel" title="Sort">${ic('sort', 16)}<select id="ss" onchange="SORT = this.value; applySearch()">
+        ${SORTS.map(x => `<option value="${x[0]}"${sel(x[0], SORT)}>${x[1]}</option>`).join('')}
+      </select></label>
+    </div></div>
+  <p class="scount" id="scount"></p><p class="empty nores" style="display:none">No complaints found.</p>`;
 }
 
-// Rows chhupao/dikhao. Upper/lower case dono chalte hain, aur word ke shuru se match hota hai
+// Search + filter lagao, phir rows ko sort karo. Upper/lower case dono chalte hain, word ke shuru se match hota hai
 function applySearch() {
   if (!$('#sq')) return;
   const q = SEARCH.trim().toLowerCase();
+  const [fk, fv] = FILTER.split(':');
+  const rows = [...document.querySelectorAll('#content tr[data-s]')];
   let shown = 0;
-  document.querySelectorAll('#content tr[data-s]').forEach(r => {
-    const ok = !q || (' ' + r.dataset.s).includes(' ' + q);
-    r.style.display = ok ? '' : 'none';
-    if (ok) shown++;
+  rows.forEach(r => {
+    const okQ = !q || (' ' + r.dataset.s).includes(' ' + q);
+    const okF = !FILTER || (fk === 'st' ? r.dataset.st : r.dataset.pr) === fv;
+    r.style.display = okQ && okF ? '' : 'none';
+    if (okQ && okF) shown++;
   });
-  const n = $('.nores');
-  if (n) n.style.display = shown || !document.querySelector('#content tr[data-s]') ? 'none' : '';
+  // Sort: rows ko nayi tarteeb mein table ke end mein lagate jao (header upar hi rehta hai)
+  const rank = r => SORT === 'urgent' ? ({ Urgent: 0, Normal: 1, Low: 2 })[r.dataset.pr] ?? 3
+                  : SORT === 'pending' ? ({ Pending: 0, 'In Progress': 1, Resolved: 2 })[r.dataset.st] ?? 3 : 0;
+  const t = r => Number(r.dataset.t);
+  rows.sort((a, b) =>
+    SORT === 'old' ? t(a) - t(b)
+    : SORT === 'cat' ? a.dataset.cat.localeCompare(b.dataset.cat) || t(b) - t(a)
+    : rank(a) - rank(b) || t(b) - t(a))
+    .forEach(r => r.parentNode.appendChild(r));
+  const n = $('.nores'), c = $('#scount');
+  if (n) n.style.display = shown || !rows.length ? 'none' : '';
+  if (c) c.textContent = rows.length ? `Showing ${shown} of ${rows.length} complaints` : '';
 }
 
-// Page ka content badalte hi (auto refresh bhi) search dobara lagao
+// Page ka content badalte hi (auto refresh bhi) search/filter/sort dobara lagao
 new MutationObserver(applySearch).observe($('#content') || document.body, { childList: true });
