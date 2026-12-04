@@ -46,7 +46,7 @@ function table(a, canEdit) {
       status = `<select onchange="act(() => api('/complaints/${c.id}/status', 'PATCH', { status: this.value }), 'Status updated')">
         ${STATUSES.map(s => `<option ${s === c.status ? 'selected' : ''}>${s}</option>`).join('')}</select>`;
     }
-    return `<tr data-s="${rowKey(c)}"><td>${c.id}</td><td>${ic(CAT_ICON[c.category], 15)} ${esc(c.category)}</td>
+    return `<tr ${rowAttrs(c)}><td>${c.id}</td><td>${ic(CAT_ICON[c.category], 15)} ${esc(c.category)}</td>
       <td>${problemText(c.description)}<br><small>${day(c.created_at)} - Best time: ${esc(c.visit_time)}</small></td>
       <td class="${c.priority}">${c.priority}</td>
       <td>${esc(c.resident_name)}<br><small>${esc(c.room)}</small></td>
@@ -76,9 +76,8 @@ function content() {
         <h3>Latest complaints</h3>${table(a.slice(0, 5), false)}`;
     }
     case 'All Complaints': {
-      const list = filter === 'All' ? a : a.filter(c => c.status === filter);
+      const list = a;
       return `<h2>All complaints</h2><p class="sub">Change the staff or the status from the table.</p>
-        <div class="fl"><span>Show</span><select onchange="filter = this.value; render()">${['All', ...STATUSES].map(s => `<option ${s === filter ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
         ${searchBar()}${table(list, true)}`;
     }
     case 'Manage Staff':
@@ -138,7 +137,7 @@ async function render() {
   if (page === 'Notifications' && data.notes.unread) api('/notifications/read', 'POST').catch(() => {});
 }
 
-function showPage(name) { if (name !== page) SEARCH = ''; page = name; setActive(name); render(); }
+function showPage(name) { if (name !== page) SEARCH = FILTER = '', SORT = 'new'; page = name; setActive(name); render(); }
 
 // Action chalao, message dikhao, page dobara draw karo
 async function act(fn, okMessage) {
