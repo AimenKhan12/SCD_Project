@@ -516,6 +516,29 @@ app.post('/api/notices', auth, adminOnly, async (req, res) => {
   res.json({ ok: true });
 });
 
+// ---------- FAQ: Java socket server se jawab lena (Server.java, port 5000) ----------
+// Yahan Node "Client" hai: "number:" bhejta hai, Server.java jawab wapas deta hai
+const net = require('net');
+app.get('/api/faq/:id', (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1 || id > 10) return res.status(400).json({ error: 'Invalid question' });
+
+  let done = false;
+  const socket = net.connect(5000, '127.0.0.1');
+  socket.setTimeout(3000);
+  const finish = (code, body) => { if (done) return; done = true; socket.destroy(); res.status(code).json(body); };
+
+  socket.on('connect', () => socket.write(id + ':\n'));
+  socket.on('data', (chunk) => {
+    if (done) return;
+    done = true;
+    res.json({ answer: chunk.toString().trim() });
+    socket.end('11:\n');   // 11 = exit, server session band kar deta hai
+  });
+  socket.on('timeout', () => finish(504, { error: 'FAQ server did not reply.' }));
+  socket.on('error', () => finish(503, { error: 'FAQ server is offline. Please start Server.java.' }));
+});
+
 // Local par chalane ke liye (node server.js). Vercel par iski zaroorat nahi
 if (require.main === module) {
   const port = process.env.PORT || 3000;
