@@ -17,7 +17,8 @@ app.use('/api', async (req, res, next) => {
   try { await dbReady; next(); }
   catch (e) { console.log('Database error:', e.message); res.status(500).json({ error: 'Database error' }); }
 });
-
+const T = require('./testcases');   // test cases (terminal mein live dikhte hain)
+app.use('/api', T.middleware);
 const CATEGORIES = ['Electrical', 'Plumbing', 'Cleaning', 'Internet'];
 
 function makeToken(user) {

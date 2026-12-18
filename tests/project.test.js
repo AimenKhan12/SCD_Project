@@ -1,0 +1,621 @@
+// =====================================================================
+// tests/project.test.js : HostelCare ke SAARE unit tests ek hi file mein
+// Chalane ka tareeqa (project folder mein):  npm test
+//
+// Java ka @Test  ->  it('...')      |  assertEquals(a, b)  ->  assert.strictEqual(a, b)
+// Real database (Neon) use hota hai. Test apna data "Zzunittest" naam se banata hai
+// aur shuru/aakhir mein khud delete kar deta hai, aapka asli data safe rehta hai.
+//
+// BUTTON / FORM  ->  TEST SECTION (is file mein Ctrl+F karke dhoondho)
+//   Signup form ................ SECTION 2      Login form .................. SECTION 3
+//   Forgot password form ....... SECTION 4      Contact form (landing) ...... SECTION 5
+//   Admin: Add Staff button .... SECTION 6      Admin: Delete Staff button .. SECTION 15
+//   Submit Complaint button .... SECTION 7      Complaint timeline .......... SECTION 8
+//   Admin: Assign staff ........ SECTION 9      Update Status (staff/admin).. SECTION 10
+//   Rating (stars) button ...... SECTION 11     Delete Complaint button ..... SECTION 12
+//   Notice board (admin post) .. SECTION 13     Notifications (bell) ........ SECTION 14
+//   Change Password form ....... SECTION 16     AI suggestion buttons ....... SECTION 17
+//   FAQ (socket) ............... SECTION 18     Form rules (validation.js) .. SECTION 1
+// =====================================================================
+
+const { describe, it, before, after } = require('node:test');
+const assert = require('node:assert');
+const jwt = require('jsonwebtoken');
+const app = require('../server.js');            // aapka asli server
+const { pool } = require('../db.js');           // asli Neon database
+const V = require('../public/validation.js');   // form ke rules
+
+// ---------- Common helpers (sab tests yehi use karte hain) ----------
+let server, BASE;
+// call('POST', '/api/login', {..data..}, token)  ->  { status, data }
+async function call(method, url, body, token) {
+  const r = await fetch(BASE + url, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  return { status: r.status, data: await r.json().catch(() => ({})) };
+}
+
+// Test ka apna data (sab "Zzunittest" se shuru hota hai)
+const RES   = { name: 'Zzunittest Resident', room: 'Block T, Room 99', phone: '0300 1234567', email: 'zzunittest.resident@gmail.com', password: 'Test@1234' };
+const STAFF = { name: 'Zzunittest Staff', email: 'zzunittest.staff@gmail.com', password: 'Staff@1234', category: 'Internet' };
+const CONTACT_EMAIL = 'zzunittest.contact@gmail.com';
+const NEWPASS = 'New@12345', FINALPASS = 'Final@12345';
+
+let adminToken, resToken, staffToken, staffId, c1, c2;   // c1, c2 = test complaints ki id
+
+// Test ka sara data delete (shuru mein aur aakhir mein chalta hai)
+async function cleanup() {
+  const u = await pool.query('SELECT id FROM users WHERE email = ANY($1)', [[RES.email, STAFF.email]]);
+  const ids = u.rows.map(r => r.id);
+  if (ids.length) {
+    const c = await pool.query('SELECT id FROM complaints WHERE resident_id = ANY($1)', [ids]);
+    for (const row of c.rows) await pool.query('DELETE FROM notifications WHERE text LIKE $1', ['%complaint #' + row.id + ' %']);
+    await pool.query('DELETE FROM users WHERE id = ANY($1)', [ids]);   // complaints, history, ai_log, notifications saath delete
+  }
+  await pool.query("DELETE FROM notifications WHERE text LIKE '%Zzunittest%'");
+  await pool.query("DELETE FROM notices WHERE text LIKE 'Zzunittest%'");
+  await pool.query('DELETE FROM contacts WHERE email = $1', [CONTACT_EMAIL]);
+}
+
+before(async () => {
+  await cleanup();
+  await new Promise(ok => { server = app.listen(0, ok); });
+  BASE = 'http://localhost:' + server.address().port;
+  // PRE-CONDITION: database mein koi ek admin pehle se hona chahiye (jo aapne create-user.js se banaya)
+  const a = await pool.query("SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1");
+  assert.ok(a.rows[0], 'Database mein koi admin nahi mila (node create-user.js admin ... chalayein)');
+  adminToken = jwt.sign({ id: a.rows[0].id, role: 'admin' }, process.env.JWT_SECRET);
+});
+
+after(async () => {
+  await cleanup();
+  server.close();
+  await pool.end();
+});
+
+// =====================================================================
+// SECTION 1: FORM RULES (validation.js) : har field ka rule. '' matlab sahi, warna error message
+// =====================================================================
+describe('SECTION 1: Form field rules', () => {
+  // FIELD: Name (signup, contact, add staff)
+  it('Name: sahi naam pass', () => assert.strictEqual(V.checkName('Ayesha Khan'), ''));
+  it('Name: khali naam fail', () => assert.strictEqual(V.checkName(''), 'Name is required.'));
+  it('Name: 1 letter fail', () => assert.strictEqual(V.checkName('A'), 'Name must be at least 2 letters.'));
+  it('Name: number wala fail', () => assert.strictEqual(V.checkName('Ali123'), 'Name can only have letters and spaces.'));
+
+  // FIELD: Email (login, signup, forgot, contact, add staff)
+  it('Email: sahi email pass', () => assert.strictEqual(V.checkEmail('ali@gmail.com'), ''));
+  it('Email: khali fail', () => assert.strictEqual(V.checkEmail(''), 'Email is required.'));
+  it('Email: @ ke baghair fail', () => assert.strictEqual(V.checkEmail('ali.gmail.com'), 'Email must contain @.'));
+  it('Email: .comm fail', () => assert.notStrictEqual(V.checkEmail('ali@gmail.comm'), ''));
+  it('Email: domain mein capital fail', () => assert.notStrictEqual(V.checkEmail('ali@Gmail.com'), ''));
+
+  // FIELD: Password (signup, forgot, change password, add staff)
+  it('Password: sahi password pass', () => assert.strictEqual(V.checkPassword('Test@1234'), ''));
+  it('Password: khali fail', () => assert.strictEqual(V.checkPassword(''), 'Password is required.'));
+  it('Password: 8 se chhota fail', () => assert.notStrictEqual(V.checkPassword('A@1'), ''));
+  it('Password: number ke baghair fail', () => assert.strictEqual(V.checkPassword('Abcdefg@'), 'Password must have at least 1 number.'));
+  it('Password: special char ke baghair fail', () => assert.notStrictEqual(V.checkPassword('Abcdefg1'), ''));
+
+  // FIELD: Room (signup, contact)
+  it('Room: sahi room pass', () => assert.strictEqual(V.checkRoom('Block B, Room 12'), ''));
+  it('Room: khali fail', () => assert.strictEqual(V.checkRoom(''), 'Room is required.'));
+  it('Room: number ke baghair fail', () => assert.notStrictEqual(V.checkRoom('Block B'), ''));
+
+  // FIELD: Phone (signup, forgot password)
+  it('Phone: 11 digits pass', () => assert.strictEqual(V.checkPhone('03001234567'), ''));
+  it('Phone: space/dash chalta hai', () => assert.strictEqual(V.checkPhone('0300-123 4567'), ''));
+  it('Phone: khali fail', () => assert.strictEqual(V.checkPhone(''), 'Phone number is required.'));
+  it('Phone: 10 digits fail', () => assert.notStrictEqual(V.checkPhone('0300123456'), ''));
+
+  // FIELD: Long text (complaint description, contact message, notice)
+  it('Text: sahi text pass', () => assert.strictEqual(V.checkText('Tap is leaking', 'Description', 10, 500), ''));
+  it('Text: khali fail', () => assert.strictEqual(V.checkText('', 'Description', 10, 500), 'Description is required.'));
+  it('Text: chhota fail', () => assert.notStrictEqual(V.checkText('Help', 'Description', 10, 500), ''));
+  it('Text: sirf numbers fail', () => assert.notStrictEqual(V.checkText('1234567890', 'Description', 10, 500), ''));
+  it('Text: 500 se lamba fail', () => assert.notStrictEqual(V.checkText('a'.repeat(501), 'Description', 10, 500), ''));
+
+  // FIELD: Confirm password (change password)
+  it('Confirm: same pass', () => assert.strictEqual(V.checkSame('Abc@1234', 'Abc@1234'), ''));
+  it('Confirm: different fail', () => assert.strictEqual(V.checkSame('Abc@1234', 'Xyz@1234'), 'Passwords do not match.'));
+});
+
+// =====================================================================
+// SECTION 2: SIGNUP FORM (button: Create Account)
+// =====================================================================
+describe('SECTION 2: Signup form', () => {
+  // PRE: ye email database mein pehle se nahi hai | POST: account ban gaya, token mila
+  it('Signup: galat data (khali naam) -> 400', async () => {
+    const r = await call('POST', '/api/signup', { ...RES, name: '' });
+    assert.strictEqual(r.status, 400);
+  });
+  it('Signup: kamzor password -> 400', async () => {
+    const r = await call('POST', '/api/signup', { ...RES, password: 'abc' });
+    assert.strictEqual(r.status, 400);
+  });
+  it('Signup: galat phone -> 400', async () => {
+    const r = await call('POST', '/api/signup', { ...RES, phone: '123' });
+    assert.strictEqual(r.status, 400);
+  });
+  it('Signup: sahi data -> account ban jata hai + token', async () => {
+    const r = await call('POST', '/api/signup', RES);
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.data.user.role, 'resident');
+    assert.ok(r.data.token);
+    resToken = r.data.token;
+  });
+  it('Signup: wahi email dobara -> "already registered"', async () => {
+    const r = await call('POST', '/api/signup', RES);
+    assert.strictEqual(r.status, 400);
+    assert.strictEqual(r.data.error, 'This email is already registered');
+  });
+});
+
+// =====================================================================
+// SECTION 3: LOGIN FORM (button: Login)
+// =====================================================================
+describe('SECTION 3: Login form', () => {
+  // PRE: resident account maujood hai (Section 2) | POST: sahi login par token + website access
+  it('Login: sahi email+password -> login ho jata hai', async () => {
+    const r = await call('POST', '/api/login', { email: RES.email, password: RES.password, role: 'resident' });
+    assert.strictEqual(r.status, 200);
+    assert.ok(r.data.token);
+  });
+  it('Login: token se website access (complaints list) khulti hai', async () => {
+    const r = await call('GET', '/api/complaints', null, resToken);
+    assert.strictEqual(r.status, 200);
+  });
+  it('Login: token ke baghair access nahi milta -> 401', async () => {
+    const r = await call('GET', '/api/complaints');
+    assert.strictEqual(r.status, 401);
+  });
+  it('Login: galat password -> 401', async () => {
+    const r = await call('POST', '/api/login', { email: RES.email, password: 'Wrong@1234', role: 'resident' });
+    assert.strictEqual(r.status, 401);
+    assert.strictEqual(r.data.error, 'Incorrect password.');
+  });
+  it('Login: aisi email jo maujood nahi -> 401', async () => {
+    const r = await call('POST', '/api/login', { email: 'zzunittest.nobody@gmail.com', password: 'Test@1234', role: 'resident' });
+    assert.strictEqual(r.status, 401);
+  });
+  it('Login: galat role select -> 401', async () => {
+    const r = await call('POST', '/api/login', { email: RES.email, password: RES.password, role: 'admin' });
+    assert.strictEqual(r.status, 401);
+  });
+  it('Login: galat email format -> 400', async () => {
+    const r = await call('POST', '/api/login', { email: 'abc', password: 'x', role: 'resident' });
+    assert.strictEqual(r.status, 400);
+  });
+  it('Login: khali password -> 400', async () => {
+    const r = await call('POST', '/api/login', { email: RES.email, password: '', role: 'resident' });
+    assert.strictEqual(r.status, 400);
+  });
+  it('Ping (login page khulte hi DB jagana) -> ok', async () => {
+    const r = await call('GET', '/api/ping');
+    assert.strictEqual(r.data.ok, true);
+  });
+});
+
+// =====================================================================
+// SECTION 4: FORGOT PASSWORD FORM (button: Reset Password)
+// =====================================================================
+describe('SECTION 4: Forgot password form', () => {
+  // PRE: resident ki email + phone sahi hon | POST: naya password chalta hai, purana nahi
+  it('Forgot: galat phone -> 400', async () => {
+    const r = await call('POST', '/api/forgot-password', { email: RES.email, phone: '03009999999', password: NEWPASS });
+    assert.strictEqual(r.status, 400);
+    assert.strictEqual(r.data.error, 'Email and phone number do not match.');
+  });
+  it('Forgot: kamzor naya password -> 400', async () => {
+    const r = await call('POST', '/api/forgot-password', { email: RES.email, phone: RES.phone, password: 'abc' });
+    assert.strictEqual(r.status, 400);
+  });
+  it('Forgot: purane jaisa password -> 400', async () => {
+    const r = await call('POST', '/api/forgot-password', { email: RES.email, phone: RES.phone, password: RES.password });
+    assert.strictEqual(r.status, 400);
+  });
+  it('Forgot: sahi email+phone -> password reset', async () => {
+    const r = await call('POST', '/api/forgot-password', { email: RES.email, phone: RES.phone, password: NEWPASS });
+    assert.strictEqual(r.status, 200);
+  });
+  it('Forgot: naye password se login ho jata hai', async () => {
+    const r = await call('POST', '/api/login', { email: RES.email, password: NEWPASS, role: 'resident' });
+    assert.strictEqual(r.status, 200);
+  });
+  it('Forgot: purane password se login nahi hota', async () => {
+    const r = await call('POST', '/api/login', { email: RES.email, password: RES.password, role: 'resident' });
+    assert.strictEqual(r.status, 401);
+  });
+});
+
+// =====================================================================
+// SECTION 5: CONTACT FORM (landing page, button: Send Message)
+// =====================================================================
+describe('SECTION 5: Contact form', () => {
+  const good = { name: 'Zzunittest Contact', room: 'Block T, Room 5', email: CONTACT_EMAIL, message: 'Hello, this is a unit test message.' };
+  it('Contact: sahi form -> message save', async () => {
+    const r = await call('POST', '/api/contact', good);
+    assert.strictEqual(r.status, 200);
+  });
+  it('Contact: room ke baghair bhi chalta hai (optional)', async () => {
+    const r = await call('POST', '/api/contact', { ...good, room: '' });
+    assert.strictEqual(r.status, 200);
+  });
+  it('Contact: khali naam -> 400', async () => {
+    const r = await call('POST', '/api/contact', { ...good, name: '' });
+    assert.strictEqual(r.status, 400);
+  });
+  it('Contact: galat email -> 400', async () => {
+    const r = await call('POST', '/api/contact', { ...good, email: 'abc' });
+    assert.strictEqual(r.status, 400);
+  });
+  it('Contact: chhota message -> 400', async () => {
+    const r = await call('POST', '/api/contact', { ...good, message: 'Hi' });
+    assert.strictEqual(r.status, 400);
+  });
+  it('Contact: galat room -> 400', async () => {
+    const r = await call('POST', '/api/contact', { ...good, room: 'Block' });
+    assert.strictEqual(r.status, 400);
+  });
+});
+
+// =====================================================================
+// SECTION 6: ADMIN - ADD STAFF (button: Add Staff)
+// =====================================================================
+describe('SECTION 6: Admin add staff', () => {
+  // PRE: admin login hai | POST: staff list mein naya staff aur wo login kar sakta hai
+  it('Add staff: resident ko ijazat nahi -> 403', async () => {
+    const r = await call('POST', '/api/staff', STAFF, resToken);
+    assert.strictEqual(r.status, 403);
+  });
+  it('Add staff: token ke baghair -> 401', async () => {
+    const r = await call('POST', '/api/staff', STAFF);
+    assert.strictEqual(r.status, 401);
+  });
+  it('Add staff: galat category -> 400', async () => {
+    const r = await call('POST', '/api/staff', { ...STAFF, category: 'Cooking' }, adminToken);
+    assert.strictEqual(r.status, 400);
+  });
+  it('Add staff: kamzor password -> 400', async () => {
+    const r = await call('POST', '/api/staff', { ...STAFF, password: 'abc' }, adminToken);
+    assert.strictEqual(r.status, 400);
+  });
+  it('Add staff: admin sahi data deta hai -> staff ban jata hai', async () => {
+    const r = await call('POST', '/api/staff', STAFF, adminToken);
+    assert.strictEqual(r.status, 200);
+  });
+  it('Add staff: wahi email dobara -> 400', async () => {
+    const r = await call('POST', '/api/staff', STAFF, adminToken);
+    assert.strictEqual(r.status, 400);
+  });
+  it('Staff list: admin ko nayi staff nazar aati hai', async () => {
+    const r = await call('GET', '/api/staff', null, adminToken);
+    const mine = r.data.find(s => s.email === STAFF.email);
+    assert.ok(mine);
+    staffId = mine.id;
+  });
+  it('Staff list: resident ko nahi dikhti -> 403', async () => {
+    const r = await call('GET', '/api/staff', null, resToken);
+    assert.strictEqual(r.status, 403);
+  });
+  it('Staff login: nayi staff login kar sakti hai', async () => {
+    const r = await call('POST', '/api/login', { email: STAFF.email, password: STAFF.password, role: 'staff' });
+    assert.strictEqual(r.status, 200);
+    staffToken = r.data.token;
+  });
+});
+
+// =====================================================================
+// SECTION 7: SUBMIT COMPLAINT (resident, button: Submit Complaint)
+// =====================================================================
+describe('SECTION 7: Submit complaint', () => {
+  // PRE: resident login hai | POST: complaint list mein Pending status ke saath nazar aati hai
+  const good = { category: 'Internet', priority: 'Normal', visit_time: 'Anytime', description: 'Zzunittest wifi is not working in my room' };
+  it('Complaint: khali description -> 400', async () => {
+    const r = await call('POST', '/api/complaints', { ...good, description: '' }, resToken);
+    assert.strictEqual(r.status, 400);
+  });
+  it('Complaint: chhoti description -> 400', async () => {
+    const r = await call('POST', '/api/complaints', { ...good, description: 'bad' }, resToken);
+    assert.strictEqual(r.status, 400);
+  });
+  it('Complaint: galat category -> 400', async () => {
+    const r = await call('POST', '/api/complaints', { ...good, category: 'Cooking' }, resToken);
+    assert.strictEqual(r.status, 400);
+  });
+  it('Complaint: staff submit nahi kar sakta -> 403', async () => {
+    const r = await call('POST', '/api/complaints', good, staffToken);
+    assert.strictEqual(r.status, 403);
+  });
+  it('Complaint: token ke baghair -> 401', async () => {
+    const r = await call('POST', '/api/complaints', good);
+    assert.strictEqual(r.status, 401);
+  });
+  it('Complaint: sahi form -> complaint ban jati hai', async () => {
+    const r = await call('POST', '/api/complaints', good, resToken);
+    assert.strictEqual(r.status, 200);
+    c1 = r.data.id;
+    assert.ok(c1);
+  });
+  it('Complaint: resident ki list mein Pending dikhti hai', async () => {
+    const r = await call('GET', '/api/complaints', null, resToken);
+    const mine = r.data.find(c => c.id === c1);
+    assert.strictEqual(mine.status, 'Pending');
+  });
+  it('Complaint: admin ko sab complaints nazar aati hain', async () => {
+    const r = await call('GET', '/api/complaints', null, adminToken);
+    assert.ok(r.data.find(c => c.id === c1));
+  });
+});
+
+// =====================================================================
+// SECTION 8: COMPLAINT TIMELINE (button: View History)
+// =====================================================================
+describe('SECTION 8: Complaint history', () => {
+  it('History: resident apni complaint ki history dekh sakta hai', async () => {
+    const r = await call('GET', `/api/complaints/${c1}/history`, null, resToken);
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.data[0].status, 'Submitted');
+  });
+  it('History: jo complaint maujood nahi -> 404', async () => {
+    const r = await call('GET', '/api/complaints/999999999/history', null, resToken);
+    assert.strictEqual(r.status, 404);
+  });
+    it('History: auto-assign hui complaint ki history staff ko dikhti hai -> 200', async () => {
+    const r = await call('GET', `/api/complaints/${c1}/history`, null, staffToken);
+    assert.strictEqual(r.status, 200);
+  });
+  it('History: kisi aur resident ko dusre ki complaint nahi dikhti -> 403', async () => {
+    const otherResident = jwt.sign({ id: 999999998, role: 'resident' }, process.env.JWT_SECRET);
+    const r = await call('GET', `/api/complaints/${c1}/history`, null, otherResident);
+    assert.strictEqual(r.status, 403);
+  });
+});
+
+
+// =====================================================================
+// SECTION 9: ADMIN - ASSIGN STAFF (button: Assign)
+// =====================================================================
+describe('SECTION 9: Assign staff', () => {
+  // PRE: complaint aur staff dono maujood hain | POST: complaint us staff ki list mein aati hai
+  it('Assign: resident ko ijazat nahi -> 403', async () => {
+    const r = await call('PATCH', `/api/complaints/${c1}/assign`, { staff_id: staffId }, resToken);
+    assert.strictEqual(r.status, 403);
+  });
+  it('Assign: staff chuna hi nahi -> 400', async () => {
+    const r = await call('PATCH', `/api/complaints/${c1}/assign`, {}, adminToken);
+    assert.strictEqual(r.status, 400);
+  });
+  it('Assign: jo complaint maujood nahi -> 404', async () => {
+    const r = await call('PATCH', '/api/complaints/999999999/assign', { staff_id: staffId }, adminToken);
+    assert.strictEqual(r.status, 404);
+  });
+  it('Assign: admin staff ko assign karta hai -> staff ki list mein aati hai', async () => {
+    const r = await call('PATCH', `/api/complaints/${c1}/assign`, { staff_id: staffId }, adminToken);
+    assert.strictEqual(r.status, 200);
+    const list = await call('GET', '/api/complaints', null, staffToken);
+    assert.ok(list.data.find(c => c.id === c1));
+  });
+});
+
+// =====================================================================
+// SECTION 10: UPDATE STATUS (staff / admin buttons: In Progress, Resolved)
+// =====================================================================
+describe('SECTION 10: Update status', () => {
+  // PRE: complaint staff ko assign hai | POST: GET karne par naya status nazar aata hai
+  const statusOf = async () => (await call('GET', '/api/complaints', null, resToken)).data.find(c => c.id === c1).status;
+
+  it('Status: resident nahi badal sakta -> 403', async () => {
+    const r = await call('PATCH', `/api/complaints/${c1}/status`, { status: 'Resolved' }, resToken);
+    assert.strictEqual(r.status, 403);
+  });
+  it('Status: galat status -> 400', async () => {
+    const r = await call('PATCH', `/api/complaints/${c1}/status`, { status: 'Done' }, staffToken);
+    assert.strictEqual(r.status, 400);
+  });
+  it('Status: staff "In Progress" karta hai', async () => {
+    await call('PATCH', `/api/complaints/${c1}/status`, { status: 'In Progress' }, staffToken);
+    assert.strictEqual(await statusOf(), 'In Progress');
+  });
+  it('Status: admin "Pending" karta hai', async () => {
+    await call('PATCH', `/api/complaints/${c1}/status`, { status: 'Pending' }, adminToken);
+    assert.strictEqual(await statusOf(), 'Pending');
+  });
+  it('Status: staff "Resolved" karta hai', async () => {
+    await call('PATCH', `/api/complaints/${c1}/status`, { status: 'Resolved' }, staffToken);
+    assert.strictEqual(await statusOf(), 'Resolved');
+  });
+});
+
+// =====================================================================
+// SECTION 11: RATING (resident, stars button)
+// =====================================================================
+describe('SECTION 11: Rating', () => {
+  // PRE: complaint Resolved hai | POST: rating save hoti hai, dobara badli nahi ja sakti
+  const ratingOf = async () => (await call('GET', '/api/complaints', null, resToken)).data.find(c => c.id === c1).rating;
+
+  it('Rating: 0 star -> 400', async () => {
+    const r = await call('POST', `/api/complaints/${c1}/rate`, { rating: 0 }, resToken);
+    assert.strictEqual(r.status, 400);
+  });
+  it('Rating: 6 star -> 400', async () => {
+    const r = await call('POST', `/api/complaints/${c1}/rate`, { rating: 6 }, resToken);
+    assert.strictEqual(r.status, 400);
+  });
+  it('Rating: 5 star save hoti hai', async () => {
+    await call('POST', `/api/complaints/${c1}/rate`, { rating: 5 }, resToken);
+    assert.strictEqual(await ratingOf(), 5);
+  });
+  it('Rating: dobara rate karne se badalti nahi', async () => {
+    await call('POST', `/api/complaints/${c1}/rate`, { rating: 1 }, resToken);
+    assert.strictEqual(await ratingOf(), 5);
+  });
+});
+
+// =====================================================================
+// SECTION 12: DELETE COMPLAINT (resident, button: Delete)
+// =====================================================================
+describe('SECTION 12: Delete complaint', () => {
+  // PRE: complaint Pending ho | POST: complaint list se gayab
+  it('Delete: staff nahi kar sakta -> 403', async () => {
+    const r = await call('DELETE', `/api/complaints/${c1}`, null, staffToken);
+    assert.strictEqual(r.status, 403);
+  });
+  it('Delete: Resolved complaint delete nahi hoti -> 400', async () => {
+    const r = await call('DELETE', `/api/complaints/${c1}`, null, resToken);
+    assert.strictEqual(r.status, 400);
+  });
+  it('Delete: Pending complaint delete ho jati hai', async () => {
+    const n = await call('POST', '/api/complaints', { category: 'Internet', description: 'Zzunittest second complaint for delete' }, resToken);
+    c2 = n.data.id;
+    const r = await call('DELETE', `/api/complaints/${c2}`, null, resToken);
+    assert.strictEqual(r.status, 200);
+    const list = await call('GET', '/api/complaints', null, resToken);
+    assert.strictEqual(list.data.find(c => c.id === c2), undefined);
+  });
+});
+
+// =====================================================================
+// SECTION 13: NOTICE BOARD (admin button: Post Notice)
+// =====================================================================
+describe('SECTION 13: Notices', () => {
+  it('Notice: resident post nahi kar sakta -> 403', async () => {
+    const r = await call('POST', '/api/notices', { text: 'Zzunittest notice' }, resToken);
+    assert.strictEqual(r.status, 403);
+  });
+  it('Notice: bohat chhota text -> 400', async () => {
+    const r = await call('POST', '/api/notices', { text: 'ab' }, adminToken);
+    assert.strictEqual(r.status, 400);
+  });
+  it('Notice: admin post karta hai', async () => {
+    const r = await call('POST', '/api/notices', { text: 'Zzunittest notice: water off at 5 pm' }, adminToken);
+    assert.strictEqual(r.status, 200);
+  });
+  it('Notice: resident ko notice board par nazar aata hai', async () => {
+    const r = await call('GET', '/api/notices', null, resToken);
+    assert.ok(r.data.find(n => n.text.startsWith('Zzunittest notice')));
+  });
+});
+
+// =====================================================================
+// SECTION 14: NOTIFICATIONS (bell icon)
+// =====================================================================
+describe('SECTION 14: Notifications', () => {
+  it('Bell: resident ko notifications milti hain (unread > 0)', async () => {
+    const r = await call('GET', '/api/notifications', null, resToken);
+    assert.strictEqual(r.status, 200);
+    assert.ok(r.data.unread > 0);
+  });
+  it('Bell: "mark as read" ke baad unread 0', async () => {
+    await call('POST', '/api/notifications/read', null, resToken);
+    const r = await call('GET', '/api/notifications', null, resToken);
+    assert.strictEqual(r.data.unread, 0);
+  });
+  it('Bell: token ke baghair -> 401', async () => {
+    const r = await call('GET', '/api/notifications');
+    assert.strictEqual(r.status, 401);
+  });
+});
+
+// =====================================================================
+// SECTION 15: ADMIN - DELETE STAFF (button: Delete)
+// =====================================================================
+describe('SECTION 15: Delete staff', () => {
+  it('Delete staff: resident nahi kar sakta -> 403', async () => {
+    const r = await call('DELETE', `/api/staff/${staffId}`, null, resToken);
+    assert.strictEqual(r.status, 403);
+  });
+  it('Delete staff: admin delete karta hai -> list se gayab', async () => {
+    const r = await call('DELETE', `/api/staff/${staffId}`, null, adminToken);
+    assert.strictEqual(r.status, 200);
+    const list = await call('GET', '/api/staff', null, adminToken);
+    assert.strictEqual(list.data.find(s => s.email === STAFF.email), undefined);
+  });
+});
+
+// =====================================================================
+// SECTION 16: CHANGE PASSWORD FORM (button: Change Password)
+// =====================================================================
+describe('SECTION 16: Change password form', () => {
+  // PRE: resident login hai (password NEWPASS) | POST: naya password chalta hai, purana nahi
+  it('Change password: khali box -> 400', async () => {
+    const r = await call('POST', '/api/password', { old: '', next: '', confirm: true }, resToken);
+    assert.strictEqual(r.status, 400);
+  });
+  it('Change password: confirm box tick nahi -> 400', async () => {
+    const r = await call('POST', '/api/password', { old: NEWPASS, next: FINALPASS, confirm: false }, resToken);
+    assert.strictEqual(r.status, 400);
+  });
+  it('Change password: kamzor naya password -> 400', async () => {
+    const r = await call('POST', '/api/password', { old: NEWPASS, next: 'abc', confirm: true }, resToken);
+    assert.strictEqual(r.status, 400);
+  });
+  it('Change password: naya password purane jaisa -> 400', async () => {
+    const r = await call('POST', '/api/password', { old: NEWPASS, next: NEWPASS, confirm: true }, resToken);
+    assert.strictEqual(r.status, 400);
+  });
+  it('Change password: current password galat -> 400', async () => {
+    const r = await call('POST', '/api/password', { old: 'Wrong@1234', next: FINALPASS, confirm: true }, resToken);
+    assert.strictEqual(r.data.error, 'Current password is wrong');
+  });
+  it('Change password: sab sahi -> password badal jata hai', async () => {
+    const r = await call('POST', '/api/password', { old: NEWPASS, next: FINALPASS, confirm: true }, resToken);
+    assert.strictEqual(r.status, 200);
+  });
+  it('Change password: naye password se login ho jata hai', async () => {
+    const r = await call('POST', '/api/login', { email: RES.email, password: FINALPASS, role: 'resident' });
+    assert.strictEqual(r.status, 200);
+  });
+  it('Change password: purane password se login nahi hota', async () => {
+    const r = await call('POST', '/api/login', { email: RES.email, password: NEWPASS, role: 'resident' });
+    assert.strictEqual(r.status, 401);
+  });
+});
+
+// =====================================================================
+// SECTION 17: AI SUGGESTION BUTTONS (Get AI help, Fixed / Still not fixed)
+// =====================================================================
+describe('SECTION 17: AI suggestion', () => {
+  it('AI: chhota text -> 400', async () => {
+    const r = await call('POST', '/api/ai-suggest', { category: 'Internet', text: 'bad' }, resToken);
+    assert.strictEqual(r.status, 400);
+  });
+  it('AI: galat category -> 400', async () => {
+    const r = await call('POST', '/api/ai-suggest', { category: 'Cooking', text: 'wifi is not working' }, resToken);
+    assert.strictEqual(r.status, 400);
+  });
+  it('AI: admin use nahi kar sakta -> 403', async () => {
+    const r = await call('POST', '/api/ai-suggest', { category: 'Internet', text: 'wifi is not working' }, adminToken);
+    assert.strictEqual(r.status, 403);
+  });
+  it('AI: "Fixed" button ka jawab save hota hai', async () => {
+    const r = await call('POST', '/api/ai-result', { solved: true }, resToken);
+    assert.strictEqual(r.data.ok, true);
+  });
+  it('AI stats: admin dekh sakta hai', async () => {
+    const r = await call('GET', '/api/ai-stats', null, adminToken);
+    assert.strictEqual(r.status, 200);
+    assert.ok(r.data.total >= 1);
+  });
+  it('AI stats: resident nahi dekh sakta -> 403', async () => {
+    const r = await call('GET', '/api/ai-stats', null, resToken);
+    assert.strictEqual(r.status, 403);
+  });
+});
+
+// =====================================================================
+// SECTION 18: FAQ (socket) : jawab Java Server.java se aata hai
+// =====================================================================
+describe('SECTION 18: FAQ socket', () => {
+  it('FAQ: galat number -> 400', async () => {
+    const r = await call('GET', '/api/faq/99');
+    assert.strictEqual(r.status, 400);
+  });
+  it('FAQ: Java server chal raha ho to jawab aata hai, warna "offline" message', async () => {
+    const r = await call('GET', '/api/faq/3');
+    if (r.status === 200) assert.ok(r.data.answer.length > 0);   // Java server on
+    else assert.strictEqual(r.status, 503);                      // Java server off
+  });
+});

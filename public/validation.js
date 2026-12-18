@@ -103,6 +103,8 @@ function validate(rules) {
     if (msg) { ok = false; if (!first) first = id; }
   });
   if (first) document.getElementById(first).focus();
+  // Galat form: har field ka test natija terminal mein dikhane ke liye server ko bhejo (screen par asar nahi)
+  if (!ok) fetch('/api/test-report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rules }) }).catch(() => {});
   return ok;
 }
 
