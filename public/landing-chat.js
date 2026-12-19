@@ -22,7 +22,7 @@ const CHAT_FALLBACK = 'I can help with creating an account, submitting and track
 // ---- Chat ka HTML banao ----
 document.body.insertAdjacentHTML('beforeend', `
   <button class="chat-fab" id="chat-fab" type="button" aria-label="Open chat">
-    <span class="fab-open">${ic('chat', 28)}</span><span class="fab-close">${ic('close', 26)}</span>
+    <span class="fab-open">${ic('chat', 23)}</span><span class="fab-close">${ic('close', 21)}</span>
   </button>
   <section class="chat-win" id="chat-win" aria-label="HostelCare Support chat">
     <div class="chat-head">
@@ -91,10 +91,10 @@ async function ask(text, faqId) {
   let answer;
   try {
     if (faqId) {
-      // FAQ button: pehle wala Java socket route. Java band ho to AI se poochh lo
+      // FAQ button: Java socket route. Java band ho to koi jawab nahi, offline message
       const r = await fetch('/api/faq/' + faqId);
       const d = await r.json();
-      answer = d.answer || await askChat(text);
+      answer = d.answer || d.error;       // Java band ho to "FAQ server is offline..." dikhta hai
     } else {
       answer = await askChat(text);
     }

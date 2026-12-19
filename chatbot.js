@@ -9,6 +9,7 @@ const MODELS = [process.env.GEMINI_MODEL, 'gemini-3-flash-preview', 'gemini-2.5-
 
 const DANGER = /\b(fire|aag|smoke|dhuan|sparks?|short.?circuit|shock|gas|flood|burning|burnt)\b/i;
 const EMERGENCY = 'This sounds like an emergency. Please stay safe, leave the area and call the hostel security or emergency services right now. Do not wait for a complaint.';
+const OFFLINE = 'FAQ server is offline. Please start Server.';
 const HELP = 'I can help with creating an account, submitting and tracking complaints, notifications, ratings, notices, staff accounts, password reset and contacting the hostel office. Please pick one of the common questions or ask me about these topics.';
 
 // Terminal mein live dikhane ke liye (npm test chalte waqt chup rehta hai)
@@ -16,7 +17,7 @@ const QUIET = !!process.env.NODE_TEST_CONTEXT;
 const Y = '\x1b[33m', G = '\x1b[32m', R = '\x1b[31m', C = '\x1b[36m', X = '\x1b[0m';
 const say = (m) => { if (!QUIET) console.log(m); };
 
-// STEP 1: Java socket server se pucho. Jawab mile to string, nahi to null (Java band ho ya NOMATCH)
+// STEP 1: Java socket server se pucho. Natija: { online: true/false, answer: jawab ya null (NOMATCH) }
 function askJava(question) {
   return new Promise((resolve) => {
     let done = false;
@@ -29,10 +30,10 @@ function askJava(question) {
       done = true;
       const text = chunk.toString().trim();
       socket.end('11:\n');      // 11 = exit
-      resolve(text === 'NOMATCH' || !text ? null : text);
+      resolve({ online: true, answer: text === 'NOMATCH' || !text ? null : text });
     });
-    socket.on('timeout', () => finish(null));
-    socket.on('error', () => finish(null));
+    socket.on('timeout', () => finish({ online: false, answer: null }));
+    socket.on('error', () => finish({ online: false, answer: null }));
   });
 }
 
@@ -96,11 +97,16 @@ async function answer(question, ip) {
     return { answer: EMERGENCY, source: 'safety' };
   }
 
-  const fromJava = await askJava(question);
-  if (fromJava) {
+  const java = await askJava(question);
+  if (!java.online) {
+    // Java server band hai to koi jawab nahi (na server ka, na AI ka)
+    say(`${R}[CHATBOT]${X} Step 1: Java socket server is OFFLINE -> no answer given`);
+    return { answer: OFFLINE, source: 'offline' };
+  }
+  if (java.answer) {
     say(`${G}[CHATBOT]${X} Step 1: Java socket server answered`);
-    say(`${C}[CHATBOT]${X} Answer   : ${fromJava}`);
-    return { answer: fromJava, source: 'server' };
+    say(`${C}[CHATBOT]${X} Answer   : ${java.answer}`);
+    return { answer: java.answer, source: 'server' };
   }
   say(`${Y}[CHATBOT]${X} Step 1: Java socket server has no keyword match, asking AI...`);
 
