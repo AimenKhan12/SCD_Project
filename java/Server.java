@@ -6,7 +6,7 @@ import java.net.Socket;
 
 public class Server {
 
-    // 10 FAQ answers (index 0 = question 1). HostelCare website yahan se answer leta hai
+    // 10 FAQ answers (index 0 = question 1). Chatbot / website yahan se answer leta hai
     static String[] ANSWERS = {
         "Sign up as a Resident with your name, room, email and password. Then log in and click New Complaint.",
         "Choose a category (Electrical, Plumbing, Cleaning or Internet), set the priority, describe the problem and submit.",
@@ -19,6 +19,34 @@ public class Server {
         "Use the Forgot password link on the login page and follow the steps to set a new password.",
         "Use the Contact desk on this page, or visit the hostel office on the ground floor."
     };
+
+    // Keywords for each FAQ (chatbot ke typed sawal ko match karne ke liye). Naya keyword add karna ho to yahan likho
+    static String[][] KEYWORDS = {
+        {"account", "sign up", "signup", "register", "registration", "create", "join"},                                  // 1
+        {"submit", "complaint", "report", "raise", "problem", "category", "priority", "file"},                          // 2
+        {"assign", "assigned", "staff", "technician", "worker", "who", "handle", "fix"},                                // 3
+        {"track", "status", "progress", "pending", "resolved", "follow", "check", "update"},                            // 4
+        {"notification", "notifications", "notify", "alert", "alerts", "bell", "inform", "updates"},                    // 5
+        {"rate", "rating", "ratings", "star", "stars", "review", "feedback"},                                           // 6
+        {"notice", "notices", "announcement", "announcements", "board", "news"},                                        // 7
+        {"staff account", "staff login", "create staff", "add staff", "staff member", "staff work", "technician login"}, // 8
+        {"forgot", "forget", "password", "reset", "recover", "lost", "change password"},                                // 9
+        {"contact", "office", "phone", "call", "email", "reach", "address", "visit", "timing", "timings", "location"}   // 10
+    };
+
+    // Typed sawal ke liye best FAQ dhoondta hai. Kam se kam 2 keywords match hon tabhi jawab deta hai
+    static String findAnswer(String question) {
+        String q = " " + question.toLowerCase().replaceAll("[^a-z0-9 ]", " ").replaceAll("\\s+", " ") + " ";
+        int best = -1, bestScore = 0;
+        for (int i = 0; i < KEYWORDS.length; i++) {
+            int score = 0;
+            for (String k : KEYWORDS[i]) {
+                if (q.contains(" " + k + " ")) score++;
+            }
+            if (score > bestScore) { bestScore = score; best = i; }
+        }
+        return (bestScore >= 2) ? ANSWERS[best] : "NOMATCH";
+    }
 
     public static void main(String[] args) throws IOException {
 
@@ -44,7 +72,8 @@ public class Server {
                     System.out.println("Raw request from client: " + request);
 
                     // Format: "choice:" e.g., "3:"  (choice = FAQ number, 11 = exit)
-                    String[] parts = request.split(":");
+                    // Chatbot typed sawal: "12:question text"
+                    String[] parts = request.split(":", 2);
                     int choice;
 
                     try {
@@ -63,6 +92,10 @@ public class Server {
 
                     if (choice >= 1 && choice <= 10) {
                         response = ANSWERS[choice - 1];
+                    } else if (choice == 12) {
+                        String text = (parts.length > 1) ? parts[1] : "";
+                        System.out.println("Chatbot question: " + text);
+                        response = findAnswer(text);
                     } else if (choice == 11) {
                         response = "Goodbye! Connection closing.";
                         running = false;

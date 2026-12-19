@@ -539,7 +539,11 @@ app.get('/api/faq/:id', (req, res) => {
   socket.on('timeout', () => finish(504, { error: 'FAQ server did not reply.' }));
   socket.on('error', () => finish(503, { error: 'FAQ server is offline. Please start Server.java.' }));
 });
-
+// ---------- CHATBOT: khud likha sawal (jawab hamesha aata hai) ----------
+const chatbot = require('./chatbot');
+app.post('/api/chat', async (req, res) => {
+  res.json(await chatbot.answer(String(req.body.question || '').trim(), req.ip));
+});
 // Local par chalane ke liye (node server.js). Vercel par iski zaroorat nahi
 if (require.main === module) {
   const port = process.env.PORT || 3000;

@@ -169,7 +169,11 @@ const CASES = {
   NOTIF_READ: { title: 'NOTIFICATIONS BUTTON', pass: 'Notifications will be marked read', tests: [
     test('User is logged in', r => assertTrue(r.user && r.user.id, 'Please log in again'), 401)
   ]},
-
+  // BUTTON: Chatbot send (typed question)
+  CHAT: { title: 'CHATBOT QUESTION', pass: 'Question will be answered', tests: [
+    test('Question is not empty', r => assertTrue(String(r.body.question || '').trim(), 'Please type a question.')),
+    test('Question is 2 to 300 characters', r => assertTrue(String(r.body.question).trim().length >= 2 && String(r.body.question).trim().length <= 300, 'Your question must be 2 to 300 characters.'))
+  ]},
   // BUTTON: FAQ question click (socket)
   FAQ: { title: 'FAQ QUESTION CLICK', pass: 'Question sent to Java socket server', tests: [
     test('FAQ number is 1 to 10', r => assertTrue(isId(r.pathId) && Number(r.pathId) >= 1 && Number(r.pathId) <= 10, 'Invalid question'))
@@ -183,7 +187,9 @@ const ROUTES = [
   ['POST',   /^\/login$/,                       'LOGIN',            false],
   ['POST',   /^\/forgot-password$/,             'FORGOT',           false],
   ['POST',   /^\/contact$/,                     'CONTACT',          false],
+
   ['GET',    /^\/faq\/([^/]+)$/,                'FAQ',              false],
+    ['POST',   /^\/chat$/,                       'CHAT',             false],
   ['POST',   /^\/staff$/,                       'ADD_STAFF',        true],
   ['DELETE', /^\/staff\/([^/]+)$/,              'DELETE_STAFF',     true],
   ['POST',   /^\/complaints$/,                  'COMPLAINT',        true],
