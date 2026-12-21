@@ -11,14 +11,28 @@ const app = express();
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 // Database tables ek hi baar tayyar hon. Har /api request pehle yahan intezaar karti hai
-const dbReady = init().then(() => console.log('Database Connected Successfully! (Neon PostgreSQL)'));
-dbReady.catch(() => {});
+// Vercel par: tables pehle se bane hon to dobara banane ki koshish nahi (tez, aur dusre servers se takrao nahi)
+// Fail ho to agli request dobara koshish karti hai (pehle ek baar fail hone par sab requests fail rehti thin)
+let dbReady = null;
+function ensureDb() {
+  if (!dbReady) {
+    const start = process.env.VERCEL
+      ? pool.query("SELECT to_regclass('public.contacts') AS t").then((r) => (r.rows[0].t ? null : init()))
+      : init();
+    dbReady = start
+      .then(() => console.log('Database Connected Successfully! (Neon PostgreSQL)'))
+      .catch((e) => { dbReady = null; throw e; });
+  }
+  return dbReady;
+}
 app.use('/api', async (req, res, next) => {
-  try { await dbReady; next(); }
+  try { await ensureDb(); next(); }
   catch (e) { console.log('Database error:', e.message); res.status(500).json({ error: 'Database error' }); }
 });
-const T = require('./testcases');   // test cases (terminal mein live dikhte hain)
+
+const T = require('./testcases');   // test cases (terminal / Vercel Logs mein live dikhte hain)
 app.use('/api', T.middleware);
+
 const CATEGORIES = ['Electrical', 'Plumbing', 'Cleaning', 'Internet'];
 
 function makeToken(user) {
@@ -519,7 +533,9 @@ app.post('/api/notices', auth, adminOnly, async (req, res) => {
 
 // ---------- FAQ: Java socket server se jawab lena (Server.java, port 5000) ----------
 // Yahan Node "Client" hai: "number:" bhejta hai, Server.java jawab wapas deta hai
+// Vercel par Java nahi chalta, wahan faq-server.js (Node socket server) yehi kaam karta hai
 const net = require('net');
+const faqDirect = process.env.VERCEL ? require('./faq-server') : null;
 app.get('/api/faq/:id', (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id < 1 || id > 10) return res.status(400).json({ error: 'Invalid question' });
@@ -528,6 +544,11 @@ app.get('/api/faq/:id', (req, res) => {
   const socket = net.connect(5000, '127.0.0.1');
   socket.setTimeout(3000);
   const finish = (code, body) => { if (done) return; done = true; socket.destroy(); res.status(code).json(body); };
+  // Socket na chale: Vercel par seedha faq-server.js se jawab, laptop par Java band = offline message
+  const fail = () => {
+    if (faqDirect) return finish(200, { answer: faqDirect.handle(id + ':').response });
+    finish(503, { error: 'FAQ server is offline. Please start Server.java.' });
+  };
 
   socket.on('connect', () => socket.write(id + ':\n'));
   socket.on('data', (chunk) => {
@@ -536,14 +557,16 @@ app.get('/api/faq/:id', (req, res) => {
     res.json({ answer: chunk.toString().trim() });
     socket.end('11:\n');   // 11 = exit, server session band kar deta hai
   });
-  socket.on('timeout', () => finish(504, { error: 'FAQ server did not reply.' }));
-  socket.on('error', () => finish(503, { error: 'FAQ server is offline. Please start Server.java.' }));
+  socket.on('timeout', fail);
+  socket.on('error', fail);
 });
+
 // ---------- CHATBOT: khud likha sawal (jawab hamesha aata hai) ----------
 const chatbot = require('./chatbot');
 app.post('/api/chat', async (req, res) => {
   res.json(await chatbot.answer(String(req.body.question || '').trim(), req.ip));
 });
+
 // Local par chalane ke liye (node server.js). Vercel par iski zaroorat nahi
 if (require.main === module) {
   const port = process.env.PORT || 3000;

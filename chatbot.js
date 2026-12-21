@@ -4,12 +4,16 @@
 
 const net = require('net');
 
+// Vercel par Java nahi chalta, isliye wahan faq-server.js (Server.java ka Node version, asli socket server) chalta hai
+const faq = process.env.VERCEL ? require('./faq-server') : null;
+if (faq) faq.start();
+
 // Gemini ke models (ai.js jaise hi, .env ki GEMINI_API_KEY use hoti hai)
 const MODELS = [process.env.GEMINI_MODEL, 'gemini-3-flash-preview', 'gemini-2.5-flash'].filter(Boolean);
 
 const DANGER = /\b(fire|aag|smoke|dhuan|sparks?|short.?circuit|shock|gas|flood|burning|burnt)\b/i;
 const EMERGENCY = 'This sounds like an emergency. Please stay safe, leave the area and call the hostel security or emergency services right now. Do not wait for a complaint.';
-const OFFLINE = 'FAQ server is offline. Please start Server.';
+const OFFLINE = 'FAQ server is offline. Please start Server.java.';
 const HELP = 'I can help with creating an account, submitting and tracking complaints, notifications, ratings, notices, staff accounts, password reset and contacting the hostel office. Please pick one of the common questions or ask me about these topics.';
 
 // Terminal mein live dikhane ke liye (npm test chalte waqt chup rehta hai)
@@ -32,8 +36,14 @@ function askJava(question) {
       socket.end('11:\n');      // 11 = exit
       resolve({ online: true, answer: text === 'NOMATCH' || !text ? null : text });
     });
-    socket.on('timeout', () => finish({ online: false, answer: null }));
-    socket.on('error', () => finish({ online: false, answer: null }));
+    // Socket na chale: Vercel par seedha faq-server.js se jawab, laptop par Java band = offline
+    const fail = () => {
+      if (!faq) return finish({ online: false, answer: null });
+      const text = faq.handle('12:' + question.replace(/[\r\n]+/g, ' ')).response;
+      finish({ online: true, answer: text === 'NOMATCH' ? null : text });
+    };
+    socket.on('timeout', fail);
+    socket.on('error', fail);
   });
 }
 
