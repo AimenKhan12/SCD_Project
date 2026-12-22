@@ -6,6 +6,7 @@ const path = require('path');
 const { pool, init } = require('./db');
 const { getSuggestions } = require('./ai');   // Gemini AI suggestions
 const V = require('./public/validation.js');   // form ke rules (browser bhi yahi file use karta hai)
+const { mailAdmins } = require('./mailer');     // admin ki Gmail par email
 
 const app = express();
 app.use(express.json());
@@ -69,9 +70,11 @@ async function notifyUser(userId, text) {
   if (!userId) return;
   await pool.query('INSERT INTO notifications (user_id, text) VALUES ($1, $2)', [userId, text]);
 }
-// Saare admins ko notification
-async function notifyAdmins(text) {
+// Saare admins ko notification (website ki bell) aur Gmail par email bhi
+// details = email mein table ki tarah dikhne wali cheezein (optional)
+async function notifyAdmins(text, details) {
   await pool.query("INSERT INTO notifications (user_id, text) SELECT id, $1 FROM users WHERE role = 'admin'", [text]);
+  await mailAdmins(text, details);   // email fail ho to bhi website ka kaam nahi rukta
 }
 // Saare residents aur staff ko notification (notice ke liye)
 async function notifyEveryone(text) {
@@ -98,7 +101,8 @@ app.post('/api/signup', async (req, res) => {
 
     // Resident ko welcome, admin ko batao ke naya resident aaya
     await notifyUser(user.id, 'Welcome to HostelCare! You can now submit complaints.');
-    await notifyAdmins(`New resident registered: ${user.name} (${user.room}).`);
+    await notifyAdmins(`New resident registered: ${user.name} (${user.room}).`,
+      { Name: user.name, Room: user.room, Email: user.email, Phone: cleanPhone });
 
     res.json({ token: makeToken(user), user: safeUser(user) });
   } catch (e) {
@@ -350,16 +354,27 @@ app.post('/api/complaints', auth, async (req, res) => {
 
     // Timeline: Submitted, aur auto-assign hua to kis staff ko
     await addHistory(id, 'Submitted', 'Complaint submitted by resident');
+    let staffName = 'Not assigned yet';
     if (staffId) {
       const sn = await pool.query('SELECT name FROM users WHERE id = $1', [staffId]);
-      await addHistory(id, 'Assigned', 'Auto-assigned to ' + sn.rows[0].name + ' (least busy staff)');
+      staffName = sn.rows[0].name;
+      await addHistory(id, 'Assigned', 'Auto-assigned to ' + staffName + ' (least busy staff)');
     }
 
-    // Resident, staff aur admin teeno ko notification
+    // Resident, staff aur admin teeno ko notification (admin ko email bhi)
     await notifyUser(req.user.id, `Your ${label(category, id)} was submitted.`);
     await notifyUser(staffId, `New ${label(category, id)} was assigned to you.`);
     const who = await pool.query('SELECT name, room FROM users WHERE id = $1', [req.user.id]);
-    await notifyAdmins(`New ${label(category, id)} from ${who.rows[0].name} (${who.rows[0].room}).`);
+    await notifyAdmins(`New ${label(category, id)} from ${who.rows[0].name} (${who.rows[0].room}).`, {
+      Complaint: label(category, id),
+      Resident: who.rows[0].name,
+      Room: who.rows[0].room,
+      Category: category,
+      Priority: priority || 'Normal',
+      'Preferred visit time': visit_time || 'Anytime',
+      Description: description.trim(),
+      'Assigned to': staffName
+    });
 
     res.json({ ok: true, id });
   } catch (e) {
@@ -380,7 +395,7 @@ app.post('/api/complaints/:id/rate', auth, async (req, res) => {
   if (r.rows[0]) {
     const name = label(r.rows[0].category, req.params.id);
     await notifyUser(r.rows[0].assigned_to, `${name} got ${rating} star(s) from the resident.`);
-    await notifyAdmins(`${name} was rated ${rating} star(s).`);
+    await notifyAdmins(`${name} was rated ${rating} star(s).`, { Complaint: name, Rating: rating + ' / 5' });
   }
   res.json({ ok: true });
 });
@@ -486,9 +501,9 @@ app.patch('/api/complaints/:id/status', auth, async (req, res) => {
     await notifyUser(r.rows[0].resident_id, `Your ${name} is now ${status}.`);
 
     if (req.user.role === 'staff') {
-      // Staff ne badla to admin ko batao
+      // Staff ne badla to admin ko batao (email bhi)
       const st = await pool.query('SELECT name FROM users WHERE id = $1', [req.user.id]);
-      await notifyAdmins(`${name} marked ${status} by ${st.rows[0].name}.`);
+      await notifyAdmins(`${name} marked ${status} by ${st.rows[0].name}.`, { Complaint: name, 'New status': status, 'Changed by': st.rows[0].name + ' (staff)' });
     } else {
       // Admin ne badla to staff ko batao
       await notifyUser(r.rows[0].assigned_to, `Admin changed ${name} to ${status}.`);
