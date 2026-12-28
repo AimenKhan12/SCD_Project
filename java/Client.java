@@ -4,7 +4,6 @@ import java.io.*;
 import java.net.Socket;
 import java.util.Scanner;
 
-// Console client (testing ke liye). Website ka client server.js mein hai, protocol same hai.
 public class Client {
     public static void main(String[] args) {
 

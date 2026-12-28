@@ -46,6 +46,7 @@ const CASES = {
   // BUTTON: Create Account (Signup form)
   SIGNUP: { title: 'SIGNUP FORM', pass: 'Account will be created', tests: [
     test('Name is valid',      r => assertEqual(V.checkName(r.body.name), '')),
+    test('Username is valid',  r => assertEqual(V.checkUsername(r.body.username), '')),
     test('Room is valid',      r => assertEqual(V.checkRoom(r.body.room), '')),
     test('Phone is valid',     r => assertEqual(V.checkPhone(r.body.phone), '')),
     test('Email is valid',     r => assertEqual(V.checkEmail(r.body.email), '')),
@@ -86,6 +87,7 @@ const CASES = {
   ADD_STAFF: { title: 'ADD STAFF FORM', pass: 'Staff will be created', tests: [
     test('User is admin',      r => assertEqual(r.user.role, 'admin', 'Only admin can do this'), 403),
     test('Name is valid',      r => assertEqual(V.checkName(r.body.name), '')),
+    test('Username is valid',  r => assertEqual(V.checkUsername(r.body.username), '')),
     test('Email is valid',     r => assertEqual(V.checkEmail(r.body.email), '')),
     test('Password is strong', r => assertEqual(V.checkPassword(r.body.password), '')),
     test('Category is valid',  r => assertTrue(CATEGORIES.includes(r.body.category), 'Wrong category'))
@@ -195,8 +197,8 @@ const ROUTES = [
   ['POST',   /^\/complaints$/,                  'COMPLAINT',        true],
   ['POST',   /^\/complaints\/([^/]+)\/rate$/,   'RATE',             true],
   ['DELETE', /^\/complaints\/([^/]+)$/,         'DELETE_COMPLAINT', true],
-  ['PATCH',  /^\/complaints\/([^/]+)\/assign$/, 'ASSIGN',           true],
-  ['PATCH',  /^\/complaints\/([^/]+)\/status$/, 'STATUS',           true],
+  ['PUT',  /^\/complaints\/([^/]+)\/assign$/, 'ASSIGN',           true],
+  ['PUT',  /^\/complaints\/([^/]+)\/status$/, 'STATUS',           true],
   ['GET',    /^\/complaints\/([^/]+)\/history$/, 'HISTORY',         true],
   ['POST',   /^\/notices$/,                     'NOTICE',           true],
   ['POST',   /^\/password$/,                    'CHANGE_PASSWORD',  true],

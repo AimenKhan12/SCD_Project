@@ -6,6 +6,7 @@ const { Pool } = require('pg');
 
 // Is thread ka apna database connection (har thread ki memory alag hoti hai)
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false }, max: 1 });
+pool.on('error', (e) => console.log('Overdue thread DB error:', e.message));   // connection toote to thread band na ho
 
 const LIMIT_MINUTES = Number(process.env.OVERDUE_MINUTES) || 2;   // 1440 minutes = 24 hours
 const CHECK_SECONDS = Number(process.env.CHECK_SECONDS) || 30;       // kitni der baad dobara check kare

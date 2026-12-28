@@ -46,7 +46,7 @@ const LOGO = `<div class="logo"><svg viewBox="0 0 40 40" width="42" height="42">
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const getUser = () => JSON.parse(localStorage.getItem('user') || 'null');
+const getUser = () => { try { return JSON.parse(localStorage.getItem('user') || 'null'); } catch { return null; } };
 const saveSession = d => { localStorage.setItem('token', d.token); localStorage.setItem('user', JSON.stringify(d.user)); };
 const logout = () => { localStorage.removeItem('token'); localStorage.removeItem('user'); location.href = '/login.html'; };   // sirf login hataya, theme yaad rehti hai
 
@@ -82,15 +82,43 @@ function problemText(d) {
 
 // Server se baat karne ke liye. Example: api('/login', 'POST', { ... })
 async function api(path, method = 'GET', body) {
-  const res = await fetch('/api' + path, {
-    method,
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (localStorage.getItem('token') || '') },
-    body: body ? JSON.stringify(body) : undefined
-  });
+  let res;
+  try {
+    res = await fetch('/api' + path, {
+      method,
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (localStorage.getItem('token') || '') },
+      body: body ? JSON.stringify(body) : undefined
+    });
+  } catch (e) {
+    throw new Error('Cannot reach the server. Check your internet.');
+  }
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && localStorage.getItem('token')) logout();
   if (!res.ok) throw new Error(data.error || 'Something went wrong');
   return data;
+}
+
+// Edit popup (staff, notice, complaint). fields = [{ key, label, value, type, options }]
+function editBox(title, fields, onSave) {
+  const input = f => f.options ? `<select id="ed-${f.key}">${f.options.map(o => `<option>${esc(o)}</option>`).join('')}</select>`
+    : f.type === 'textarea' ? `<textarea id="ed-${f.key}" rows="3"></textarea>` : `<input id="ed-${f.key}">`;
+  document.body.insertAdjacentHTML('beforeend',
+    `<div class="tl-bg" id="ed-bg"><div class="tl-box fm"><h3>${esc(title)}</h3>
+       ${fields.map(f => `<label>${esc(f.label)}</label>${input(f)}`).join('')}
+       <button class="btn full" id="ed-save">Save changes</button>
+       <button class="btn o full" id="ed-cancel">Cancel</button></div></div>`);
+  fields.forEach(f => $('#ed-' + f.key).value = f.value);
+  $('#ed-cancel').onclick = () => $('#ed-bg').remove();
+  $('#ed-save').onclick = async () => {
+    const values = {};
+    fields.forEach(f => values[f.key] = $('#ed-' + f.key).value);
+    try {
+      await onSave(values);
+      $('#ed-bg').remove();
+      toast('Saved');
+      typeof showPage === 'function' ? showPage(page) : render();
+    } catch (e) { toast(e.message); }   // error par popup khula rehta hai
+  };
 }
 
 // ===== SEARCH + FILTER + SORT BAR (My Complaints / All Complaints) =====

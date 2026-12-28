@@ -2,12 +2,13 @@
 $('#root').innerHTML = `<div class="lg"><div class="box">${LOGO}
   <p class="sub">Create a resident account.</p>
   <label>Full name</label><input id="sn" autocomplete="name">
+  <label>Username (letters and numbers, e.g. ali123)</label><input id="su" maxlength="20" autocomplete="off">
   <label>Room (block and number)</label><input id="sr" placeholder="Block B, Room 12">
   <label>Phone number (e.g. 030012345678)</label><input id="sph" type="tel" placeholder="030012345678">
   
   <label>Email</label><input id="se" type="email" autocomplete="username">
   
-  <label>Password (${MIN_PASSWORD}+ characters, 1 number, 1 special character)</label>
+  <label>Password (${MIN_PASSWORD}+ characters, 1 uppercase, 1 lowercase, 1 number, 1 special character)</label>
   
   <div class="pw-wrap">
     <input id="sp" type="password" autocomplete="new-password">
@@ -42,6 +43,7 @@ if (!$('#sc').checked) {
   // Pehle har field check karo (rules validation.js mein hain)
   const ok = validate([
     ['sn', checkName($('#sn').value)],
+    ['su', checkUsername($('#su').value)],
     ['sr', checkRoom($('#sr').value)],
     ['sph', checkPhone($('#sph').value)],
     ['se', checkEmail($('#se').value)],
@@ -52,6 +54,7 @@ if (!$('#sc').checked) {
   try {
     const data = await api('/signup', 'POST', {
       name: $('#sn').value,
+      username: $('#su').value,
       room: $('#sr').value,
       phone: $('#sph').value,
       email: $('#se').value,

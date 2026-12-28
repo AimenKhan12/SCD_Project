@@ -38,8 +38,8 @@ async function call(method, url, body, token) {
 }
 
 // Test ka apna data (sab "Zzunittest" se shuru hota hai)
-const RES   = { name: 'Zzunittest Resident', room: 'Block T, Room 99', phone: '0300 1234567', email: 'zzunittest.resident@gmail.com', password: 'Test@1234' };
-const STAFF = { name: 'Zzunittest Staff', email: 'zzunittest.staff@gmail.com', password: 'Staff@1234', category: 'Internet' };
+const RES   = { name: 'Zzunittest Resident', username: 'zzres123', room: 'Block T, Room 99', phone: '0300 1234567', email: 'zzunittest.resident@gmail.com', password: 'Test@1234' };
+const STAFF = { name: 'Zzunittest Staff', username: 'zzstaff123', email: 'zzunittest.staff@gmail.com', password: 'Staff@1234', category: 'Internet' };
 const CONTACT_EMAIL = 'zzunittest.contact@gmail.com';
 const NEWPASS = 'New@12345', FINALPASS = 'Final@12345';
 
@@ -84,6 +84,13 @@ describe('SECTION 1: Form field rules', () => {
   it('Name: khali naam fail', () => assert.strictEqual(V.checkName(''), 'Name is required.'));
   it('Name: 1 letter fail', () => assert.strictEqual(V.checkName('A'), 'Name must be at least 2 letters.'));
   it('Name: number wala fail', () => assert.strictEqual(V.checkName('Ali123'), 'Name can only have letters and spaces.'));
+
+  // FIELD: Username (signup, add staff)
+  it('Username: letters + numbers pass', () => assert.strictEqual(V.checkUsername('ali123'), ''));
+  it('Username: khali fail', () => assert.strictEqual(V.checkUsername(''), 'Username is required.'));
+  it('Username: sirf letters fail', () => assert.notStrictEqual(V.checkUsername('alikhan'), ''));
+  it('Username: sirf numbers fail', () => assert.notStrictEqual(V.checkUsername('12345'), ''));
+  it('Username: symbol wala fail', () => assert.notStrictEqual(V.checkUsername('ali@123'), ''));
 
   // FIELD: Email (login, signup, forgot, contact, add staff)
   it('Email: sahi email pass', () => assert.strictEqual(V.checkEmail('ali@gmail.com'), ''));
@@ -381,19 +388,19 @@ describe('SECTION 8: Complaint history', () => {
 describe('SECTION 9: Assign staff', () => {
   // PRE: complaint aur staff dono maujood hain | POST: complaint us staff ki list mein aati hai
   it('Assign: resident ko ijazat nahi -> 403', async () => {
-    const r = await call('PATCH', `/api/complaints/${c1}/assign`, { staff_id: staffId }, resToken);
+    const r = await call('PUT', `/api/complaints/${c1}/assign`, { staff_id: staffId }, resToken);
     assert.strictEqual(r.status, 403);
   });
   it('Assign: staff chuna hi nahi -> 400', async () => {
-    const r = await call('PATCH', `/api/complaints/${c1}/assign`, {}, adminToken);
+    const r = await call('PUT', `/api/complaints/${c1}/assign`, {}, adminToken);
     assert.strictEqual(r.status, 400);
   });
   it('Assign: jo complaint maujood nahi -> 404', async () => {
-    const r = await call('PATCH', '/api/complaints/999999999/assign', { staff_id: staffId }, adminToken);
+    const r = await call('PUT', '/api/complaints/999999999/assign', { staff_id: staffId }, adminToken);
     assert.strictEqual(r.status, 404);
   });
   it('Assign: admin staff ko assign karta hai -> staff ki list mein aati hai', async () => {
-    const r = await call('PATCH', `/api/complaints/${c1}/assign`, { staff_id: staffId }, adminToken);
+    const r = await call('PUT', `/api/complaints/${c1}/assign`, { staff_id: staffId }, adminToken);
     assert.strictEqual(r.status, 200);
     const list = await call('GET', '/api/complaints', null, staffToken);
     assert.ok(list.data.find(c => c.id === c1));
@@ -408,23 +415,23 @@ describe('SECTION 10: Update status', () => {
   const statusOf = async () => (await call('GET', '/api/complaints', null, resToken)).data.find(c => c.id === c1).status;
 
   it('Status: resident nahi badal sakta -> 403', async () => {
-    const r = await call('PATCH', `/api/complaints/${c1}/status`, { status: 'Resolved' }, resToken);
+    const r = await call('PUT', `/api/complaints/${c1}/status`, { status: 'Resolved' }, resToken);
     assert.strictEqual(r.status, 403);
   });
   it('Status: galat status -> 400', async () => {
-    const r = await call('PATCH', `/api/complaints/${c1}/status`, { status: 'Done' }, staffToken);
+    const r = await call('PUT', `/api/complaints/${c1}/status`, { status: 'Done' }, staffToken);
     assert.strictEqual(r.status, 400);
   });
   it('Status: staff "In Progress" karta hai', async () => {
-    await call('PATCH', `/api/complaints/${c1}/status`, { status: 'In Progress' }, staffToken);
+    await call('PUT', `/api/complaints/${c1}/status`, { status: 'In Progress' }, staffToken);
     assert.strictEqual(await statusOf(), 'In Progress');
   });
   it('Status: admin "Pending" karta hai', async () => {
-    await call('PATCH', `/api/complaints/${c1}/status`, { status: 'Pending' }, adminToken);
+    await call('PUT', `/api/complaints/${c1}/status`, { status: 'Pending' }, adminToken);
     assert.strictEqual(await statusOf(), 'Pending');
   });
   it('Status: staff "Resolved" karta hai', async () => {
-    await call('PATCH', `/api/complaints/${c1}/status`, { status: 'Resolved' }, staffToken);
+    await call('PUT', `/api/complaints/${c1}/status`, { status: 'Resolved' }, staffToken);
     assert.strictEqual(await statusOf(), 'Resolved');
   });
 });
@@ -619,3 +626,27 @@ describe('SECTION 18: FAQ socket', () => {
     else assert.strictEqual(r.status, 503);                      // Java server off
   });
 });
+
+// =====================================================================
+// SECTION 19: Edit / Delete (CRUD) aur exception handling
+// =====================================================================
+describe('SECTION 19: Update, Delete and error handling', () => {
+  it('Notice: create, update, delete', async () => {
+    await call('POST', '/api/notices', { text: 'Zzunittest edit notice' }, adminToken);
+    const n = (await call('GET', '/api/notices', null, adminToken)).data.find(x => x.text === 'Zzunittest edit notice');
+    assert.strictEqual((await call('PUT', '/api/notices/' + n.id, { text: 'Zzunittest updated' }, adminToken)).status, 200);
+    assert.strictEqual((await call('DELETE', '/api/notices/' + n.id, null, adminToken)).status, 200);
+    assert.strictEqual((await call('DELETE', '/api/notices/' + n.id, null, adminToken)).status, 404);
+  });
+  it('Staff update: galat naam -> 400', async () => {
+    const r = await call('PUT', '/api/staff/1', { name: '123', email: 'a@gmail.com', category: 'Internet' }, adminToken);
+    assert.strictEqual(r.status, 400);
+  });
+  it('Galat id -> 400', async () => {
+    assert.strictEqual((await call('DELETE', '/api/notices/abc', null, adminToken)).status, 400);
+  });
+  it('Galat API address -> 404', async () => {
+    assert.strictEqual((await call('GET', '/api/nothing')).status, 404);
+  });
+});
+

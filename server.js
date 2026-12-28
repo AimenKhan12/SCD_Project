@@ -10,6 +10,12 @@ const { mailAdmins } = require('./mailer');     // admin ki Gmail par email
 
 const app = express();
 app.use(express.json());
+app.use((req, res, next) => { req.body = req.body || {}; next(); });   // body na ho to crash na ho
+// Har :id sirf number ho (warna database error aata)
+app.param('id', (req, res, next, id) => {
+  if (!/^[0-9]{1,9}$/.test(id)) return res.status(400).json({ error: 'Invalid id' });
+  next();
+});
 app.use(express.static(path.join(__dirname, 'public')));
 // Database tables ek hi baar tayyar hon. Har /api request pehle yahan intezaar karti hai
 // Vercel par: tables pehle se bane hon to dobara banane ki koshish nahi (tez, aur dusre servers se takrao nahi)
@@ -18,7 +24,7 @@ let dbReady = null;
 function ensureDb() {
   if (!dbReady) {
     const start = process.env.VERCEL
-      ? pool.query("SELECT to_regclass('public.contacts') AS t").then((r) => (r.rows[0].t ? null : init()))
+      ? pool.query("SELECT to_regclass('public.users_username_unique') AS t").then((r) => (r.rows[0].t ? null : init()))
       : init();
     dbReady = start
       .then(() => console.log('Database Connected Successfully! (Neon PostgreSQL)'))
@@ -35,13 +41,15 @@ const T = require('./testcases');   // test cases (terminal / Vercel Logs mein l
 app.use('/api', T.middleware);
 
 const CATEGORIES = ['Electrical', 'Plumbing', 'Cleaning', 'Internet'];
+const PRIORITIES = ['Normal', 'Urgent', 'Low'];
+const VISIT_TIMES = ['Anytime', 'Morning', 'Afternoon', 'Evening', 'After 5 PM'];
 
 function makeToken(user) {
   return jwt.sign({ id: user.id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '7d' });
 }
 
 function safeUser(u) {
-  return { id: u.id, name: u.name, email: u.email, role: u.role, room: u.room, category: u.category };
+  return { id: u.id, name: u.name, username: u.username, email: u.email, role: u.role, room: u.room, category: u.category };
 }
 
 // Token check karta hai
@@ -84,18 +92,18 @@ async function notifyEveryone(text) {
 // ---------- Resident Signup ----------
 app.post('/api/signup', async (req, res) => {
   try {
-    const { name, room, email, password, phone } = req.body;   // (NAYA) phone yahan se uthaya
+    const { name, username, room, email, password, phone } = req.body;   // (NAYA) phone yahan se uthaya
 
     // Rules validation.js mein hain. Pehli galti ka message wapas jata hai
-    const err = V.checkName(name) || V.checkRoom(room) || V.checkPhone(phone) || V.checkEmail(email) || V.checkPassword(password);
+    const err = V.checkName(name) || V.checkUsername(username) || V.checkRoom(room) || V.checkPhone(phone) || V.checkEmail(email) || V.checkPassword(password);
     if (err) return res.status(400).json({ error: err });
 
     const cleanPhone = phone.replace(/[\s-]/g, '');   // (NAYA) sirf digits save hote hain
 
     const hash = await bcrypt.hash(password, 10);
     const result = await pool.query(
-      'INSERT INTO users (name, email, password_hash, role, room, phone_number, last_login) VALUES ($1, $2, $3, $4, $5, $6, NOW()) RETURNING *',
-      [name.trim(), email.trim().toLowerCase(), hash, 'resident', room.trim(), cleanPhone]
+      'INSERT INTO users (name, email, password_hash, role, room, phone_number, username, last_login) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW()) RETURNING *',
+      [name.trim(), email.trim().toLowerCase(), hash, 'resident', room.trim(), cleanPhone, username.trim()]
     );
     const user = result.rows[0];
 
@@ -106,7 +114,7 @@ app.post('/api/signup', async (req, res) => {
 
     res.json({ token: makeToken(user), user: safeUser(user) });
   } catch (e) {
-    if (e.code === '23505') return res.status(400).json({ error: 'This email is already registered' });
+    if (e.code === '23505') return res.status(400).json({ error: e.constraint === 'users_username_unique' ? 'This username is already taken' : 'This email is already registered' });
     console.log(e);
     res.status(500).json({ error: 'Server error' });
   }
@@ -198,7 +206,7 @@ app.post('/api/forgot-password', async (req, res) => {
 
 app.get('/api/staff', auth, adminOnly, async (req, res) => {
   const result = await pool.query(
-    `SELECT u.id, u.name, u.email, u.category, u.created_at,
+    `SELECT u.id, u.name, u.username, u.email, u.category, u.created_at,
        (SELECT COUNT(*) FROM complaints c WHERE c.assigned_to = u.id AND c.status <> 'Resolved')::int AS open_count
      FROM users u WHERE u.role = 'staff' ORDER BY u.id DESC`
   );
@@ -208,17 +216,17 @@ app.get('/api/staff', auth, adminOnly, async (req, res) => {
 // ---------- Staff account banana (admin) ----------
 app.post('/api/staff', auth, adminOnly, async (req, res) => {
   try {
-    const { name, email, password, category } = req.body;
+    const { name, username, email, password, category } = req.body;
 
     // Rules validation.js mein hain
-    const err = V.checkName(name) || V.checkEmail(email) || V.checkPassword(password)
+    const err = V.checkName(name) || V.checkUsername(username) || V.checkEmail(email) || V.checkPassword(password)
       || (CATEGORIES.includes(category) ? '' : 'Wrong category');
     if (err) return res.status(400).json({ error: err });
 
     const hash = await bcrypt.hash(password, 10);
     const r = await pool.query(
-      'INSERT INTO users (name, email, password_hash, role, category) VALUES ($1, $2, $3, $4, $5) RETURNING id',
-      [name.trim(), email.trim().toLowerCase(), hash, 'staff', category]
+      'INSERT INTO users (name, email, password_hash, role, category, username) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
+      [name.trim(), email.trim().toLowerCase(), hash, 'staff', category, username.trim()]
     );
 
     // Naye staff ko welcome
@@ -226,7 +234,41 @@ app.post('/api/staff', auth, adminOnly, async (req, res) => {
 
     res.json({ ok: true });
   } catch (e) {
-    if (e.code === '23505') return res.status(400).json({ error: 'This email is already registered' });
+    if (e.code === '23505') return res.status(400).json({ error: e.constraint === 'users_username_unique' ? 'This username is already taken' : 'This email is already registered' });
+    console.log(e);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// ---------- Staff UPDATE (admin) ----------
+app.put('/api/staff/:id', auth, adminOnly, async (req, res) => {
+  try {
+    const { name, username, email, category } = req.body;
+    const err = V.checkName(name) || V.checkUsername(username) || V.checkEmail(email) || (CATEGORIES.includes(category) ? '' : 'Wrong category');
+    if (err) return res.status(400).json({ error: err });
+
+    const id = Number(req.params.id);
+    const old = await pool.query("SELECT category FROM users WHERE id = $1 AND role = 'staff'", [id]);
+    if (!old.rows[0]) return res.status(404).json({ error: 'Staff not found' });
+
+    await pool.query("UPDATE users SET name = $1, email = $2, category = $3, username = $5 WHERE id = $4 AND role = 'staff'",
+      [name.trim(), email.trim().toLowerCase(), category, id, username.trim()]);
+
+    // Category badli to is ka baaki kaam purani category ke sab se free staff ko do
+    const oldCategory = old.rows[0].category;
+    if (oldCategory !== category) {
+      const other = await pool.query(
+        `SELECT u.id FROM users u WHERE u.role = 'staff' AND u.category = $1 AND u.id <> $2
+         ORDER BY (SELECT COUNT(*) FROM complaints c WHERE c.assigned_to = u.id AND c.status <> 'Resolved'), u.id
+         LIMIT 1`, [oldCategory, id]);
+      const newId = other.rows[0] ? other.rows[0].id : null;
+      await pool.query("UPDATE complaints SET assigned_to = $1 WHERE assigned_to = $2 AND status <> 'Resolved'", [newId, id]);
+    }
+
+    await notifyUser(id, 'Admin updated your account details.');
+    res.json({ ok: true });
+  } catch (e) {
+    if (e.code === '23505') return res.status(400).json({ error: e.constraint === 'users_username_unique' ? 'This username is already taken' : 'This email is already registered' });
     console.log(e);
     res.status(500).json({ error: 'Server error' });
   }
@@ -348,7 +390,7 @@ app.post('/api/complaints', auth, async (req, res) => {
     const r = await pool.query(
       `INSERT INTO complaints (resident_id, assigned_to, category, priority, visit_time, description)
        VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-      [req.user.id, staffId, category, priority || 'Normal', visit_time || 'Anytime', description.trim()]);
+      [req.user.id, staffId, category, PRIORITIES.includes(priority) ? priority : 'Normal', VISIT_TIMES.includes(visit_time) ? visit_time : 'Anytime', description.trim()]);
 
     const id = r.rows[0].id;
 
@@ -411,6 +453,30 @@ app.delete('/api/complaints/:id', auth, async (req, res) => {
   res.json({ ok: true });
 });
 
+// ---------- Resident: apni Pending complaint UPDATE karna ----------
+app.put('/api/complaints/:id', auth, async (req, res) => {
+  try {
+    if (req.user.role !== 'resident') return res.status(403).json({ error: 'Only residents can edit their complaints' });
+    const { priority, visit_time, description } = req.body;
+    const err = V.checkText(description, 'Description', 10, 500)
+      || (PRIORITIES.includes(priority) ? '' : 'Choose a priority')
+      || (VISIT_TIMES.includes(visit_time) ? '' : 'Choose a visit time');
+    if (err) return res.status(400).json({ error: err });
+
+    const r = await pool.query(
+      "UPDATE complaints SET priority = $1, visit_time = $2, description = $3 WHERE id = $4 AND resident_id = $5 AND status = 'Pending' RETURNING assigned_to, category",
+      [priority, visit_time, String(description).trim(), req.params.id, req.user.id]);
+    if (!r.rows[0]) return res.status(400).json({ error: 'Only your Pending complaints can be edited' });
+
+    await addHistory(req.params.id, 'Edited', 'Resident updated the complaint');
+    await notifyUser(r.rows[0].assigned_to, `${label(r.rows[0].category, req.params.id)} was updated by the resident.`);
+    res.json({ ok: true });
+  } catch (e) {
+    console.log(e);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
 // ---------- Notices ----------
 app.get('/api/notices', auth, async (req, res) => {
   const r = await pool.query('SELECT * FROM notices ORDER BY id DESC');
@@ -456,8 +522,10 @@ app.post('/api/password', auth, async (req, res) => {
   }
 });
 
-// ---------- Admin: complaint ka staff badalna (notification: naya staff, purana staff, resident) ----------
-app.patch('/api/complaints/:id/assign', auth, adminOnly, async (req, res) => {
+// ---------- Admin: complaint ka staff badalna, PUT method (notification: naya staff, purana staff, resident) ----------
+app.put('/api/complaints/:id/assign', auth, adminOnly, assignComplaint);
+app.patch('/api/complaints/:id/assign', auth, adminOnly, assignComplaint);   // purana PATCH bhi chalta rahe
+async function assignComplaint(req, res) {
   const staffId = parseInt(req.body.staff_id);
   if (!staffId) return res.status(400).json({ error: 'Choose a staff member' });
 
@@ -466,6 +534,9 @@ app.patch('/api/complaints/:id/assign', auth, adminOnly, async (req, res) => {
   if (!old.rows[0]) return res.status(404).json({ error: 'Complaint not found' });
   const oldStaff = old.rows[0].assigned_to;
   const name = label(old.rows[0].category, req.params.id);
+
+  const chosen = await pool.query("SELECT id FROM users WHERE id = $1 AND role = 'staff'", [staffId]);
+  if (!chosen.rows[0]) return res.status(400).json({ error: 'Staff member not found' });
 
   await pool.query('UPDATE complaints SET assigned_to = $1 WHERE id = $2', [staffId, req.params.id]);
 
@@ -477,10 +548,12 @@ app.patch('/api/complaints/:id/assign', auth, adminOnly, async (req, res) => {
   await notifyUser(old.rows[0].resident_id, `Your ${name} is now handled by ${st.rows[0].name}.`);
 
   res.json({ ok: true });
-});
+}
 
-// ---------- Complaint ka status badalna (admin: koi bhi, staff: sirf apni) ----------
-app.patch('/api/complaints/:id/status', auth, async (req, res) => {
+// ---------- Complaint ka status badalna, PUT method (admin: koi bhi, staff: sirf apni) ----------
+app.put('/api/complaints/:id/status', auth, updateStatus);
+app.patch('/api/complaints/:id/status', auth, updateStatus);   // purana PATCH bhi chalta rahe
+async function updateStatus(req, res) {
   if (req.user.role === 'resident') return res.status(403).json({ error: 'Not allowed' });
   const { status } = req.body;
   if (!['Pending', 'In Progress', 'Resolved'].includes(status)) return res.status(400).json({ error: 'Wrong status' });
@@ -501,7 +574,7 @@ app.patch('/api/complaints/:id/status', auth, async (req, res) => {
     await notifyUser(r.rows[0].resident_id, `Your ${name} is now ${status}.`);
 
     if (req.user.role === 'staff') {
-      // Staff ne badla to admin ko batao (email bhi)
+      // Staff ne badla to admin ko batao
       const st = await pool.query('SELECT name FROM users WHERE id = $1', [req.user.id]);
       await notifyAdmins(`${name} marked ${status} by ${st.rows[0].name}.`, { Complaint: name, 'New status': status, 'Changed by': st.rows[0].name + ' (staff)' });
     } else {
@@ -510,7 +583,7 @@ app.patch('/api/complaints/:id/status', auth, async (req, res) => {
     }
   }
   res.json({ ok: true });
-});
+}
 
 // ---------- Landing Page Contact Form ----------
 app.post('/api/contact', async (req, res) => {
@@ -546,6 +619,33 @@ app.post('/api/notices', auth, adminOnly, async (req, res) => {
   res.json({ ok: true });
 });
 
+// ---------- Admin: notice UPDATE ----------
+app.put('/api/notices/:id', auth, adminOnly, async (req, res) => {
+  try {
+    const text = String(req.body.text || '').trim();
+    const err = V.checkText(text, 'Notice', 3, 300);
+    if (err) return res.status(400).json({ error: err });
+    const r = await pool.query('UPDATE notices SET text = $1 WHERE id = $2 RETURNING id', [text, req.params.id]);
+    if (!r.rows[0]) return res.status(404).json({ error: 'Notice not found' });
+    res.json({ ok: true });
+  } catch (e) {
+    console.log(e);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// ---------- Admin: notice DELETE ----------
+app.delete('/api/notices/:id', auth, adminOnly, async (req, res) => {
+  try {
+    const r = await pool.query('DELETE FROM notices WHERE id = $1 RETURNING id', [req.params.id]);
+    if (!r.rows[0]) return res.status(404).json({ error: 'Notice not found' });
+    res.json({ ok: true });
+  } catch (e) {
+    console.log(e);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
 // ---------- FAQ: Java socket server se jawab lena (Server.java, port 5000) ----------
 // Yahan Node "Client" hai: "number:" bhejta hai, Server.java jawab wapas deta hai
 // Vercel par Java nahi chalta, wahan faq-server.js (Node socket server) yehi kaam karta hai
@@ -579,13 +679,33 @@ app.get('/api/faq/:id', (req, res) => {
 // ---------- CHATBOT: khud likha sawal (jawab hamesha aata hai) ----------
 const chatbot = require('./chatbot');
 app.post('/api/chat', async (req, res) => {
-  res.json(await chatbot.answer(String(req.body.question || '').trim(), req.ip));
+  try {
+    res.json(await chatbot.answer(String(req.body.question || '').trim(), req.ip));
+  } catch (e) {
+    console.log('Chat error:', e.message);
+    res.status(500).json({ error: 'Chat is not available right now.' });
+  }
 });
+
+// ---------- GLOBAL EXCEPTION HANDLING ----------
+// Ghalat API address
+app.use('/api', (req, res) => res.status(404).json({ error: 'API route not found' }));
+// Kisi bhi route ka bacha hua error yahan aata hai (server crash nahi hota, user ko JSON message)
+app.use((err, req, res, next) => {
+  console.log('Unhandled error:', err.message);
+  if (res.headersSent) return next(err);
+  if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid data sent' });
+  res.status(err.status || 500).json({ error: err.status && err.status < 500 ? 'Invalid request' : 'Server error' });
+});
+process.on('unhandledRejection', (e) => console.log('Unhandled promise error:', e && e.message));
 
 // Local par chalane ke liye (node server.js). Vercel par iski zaroorat nahi
 if (require.main === module) {
   const port = process.env.PORT || 3000;
-  app.listen(port, () => console.log('Server Working: http://localhost:' + port));
+  app.listen(port, (err) => {
+    if (err) { console.log('Server start nahi hua:', err.message); process.exit(1); }
+    console.log('Server Working: http://localhost:' + port);
+  });
 
   // ---------- MULTITHREADING: background thread start karna ----------
   const { Worker } = require('worker_threads');

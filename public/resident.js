@@ -56,7 +56,7 @@ function table(a, opts = {}) {
     // Delete icon sirf Pending complaint par dikhta hai
     const del = opts.del
       ? `<td>${c.status === 'Pending'
-          ? `<button class="icon-del" title="Delete complaint" onclick="deleteComplaint(${c.id})">${ic('trash', 16)}</button>`
+          ? `<button class="btn sm o" onclick="editComplaint(${c.id})">Edit</button> <button class="icon-del" title="Delete complaint" onclick="deleteComplaint(${c.id})">${ic('trash', 16)}</button>`
           : ''}</td>`
       : '';
     return `<tr ${rowAttrs(c)}><td>${c.id}</td>
@@ -107,7 +107,7 @@ function page() {
           <div id="ai-box"></div>
         </div>`;
     case 'My Complaints':
-      return `<h2>My complaints</h2><p class="sub">All complaints you have submitted. You can delete a complaint while it is Pending.</p>${searchBar()}${table(a, { del: true })}`;
+      return `<h2>My complaints</h2><p class="sub">All complaints you have submitted. You can edit or delete a complaint while it is Pending.</p>${searchBar()}${table(a, { del: true })}`;
     case 'History':
       return `<h2>History</h2><p class="sub">Rate the work after a complaint is resolved.</p>${table(a.filter(c => c.status === 'Resolved'), { rate: true })}`;
     case 'Notice Board':
@@ -124,7 +124,7 @@ function page() {
       return `<h2>Change password</h2><p class="sub">Use a strong password.</p>
         <div class="pn fm mid">
           <label>Current password</label>${pwField('op')}
-          <label>New password (${MIN_PASSWORD}+ characters, 1 number, 1 special character)</label>${pwField('np2')}
+          <label>New password (${MIN_PASSWORD}+ characters, 1 uppercase, 1 lowercase, 1 number, 1 special character)</label>${pwField('np2')}
           <label>Confirm new password</label>${pwField('np3')}
           <label class="chk-wrap"><input id="cf" type="checkbox"> I confirm this password</label>
           <button class="btn full" onclick="changePassword()">${ic('key', 16)} Save password</button>
@@ -247,6 +247,15 @@ const submitComplaint = () => {
 const rate = (id, value) => value && act(() => api('/complaints/' + id + '/rate', 'POST', { rating: value }), 'Thanks for rating');
 
 // Pending complaint delete karna (pehle poochta hai)
+const editComplaint = id => {
+  const c = data.complaints.find(x => x.id === id);
+  if (!c) return;
+  editBox('Edit complaint #' + id, [
+    { key: 'priority', label: 'Priority', value: c.priority, options: ['Normal', 'Urgent', 'Low'] },
+    { key: 'visit_time', label: 'Best time for a visit', value: c.visit_time, options: ['Anytime', 'Morning', 'Afternoon', 'Evening', 'After 5 PM'] },
+    { key: 'description', label: 'Describe the problem', value: c.description, type: 'textarea' }
+  ], v => api('/complaints/' + id, 'PUT', v));
+};
 const deleteComplaint = id => confirm('Delete this complaint? This cannot be undone.') && act(() => api('/complaints/' + id, 'DELETE'), 'Complaint deleted');
 
 // Password change: pehle teeno boxes check hote hain (validatePasswordChange validation.js mein hai)

@@ -31,7 +31,7 @@ function table(a, canEdit) {
   const rows = a.map(c => {
     let status = badge(c.status);
     if (canEdit) {
-      status = `<select onchange="act(() => api('/complaints/${c.id}/status', 'PATCH', { status: this.value }), 'Status updated')">
+      status = `<select onchange="act(() => api('/complaints/${c.id}/status', 'PUT', { status: this.value }), 'Status updated')">
         ${STATUSES.map(s => `<option ${s === c.status ? 'selected' : ''}>${s}</option>`).join('')}</select>`;
     }
     return `<tr ${rowAttrs(c)}><td>${c.id}</td><td>${ic(CAT_ICON[c.category], 15)} ${esc(c.category)}</td>
@@ -89,7 +89,7 @@ function content() {
     case 'Change Password':
       return `<h2>Change password</h2><p class="sub">Use a strong password.</p>
         <div class="pn fm mid"><label>Current password</label>${pwField('op')}
-          <label>New password (${MIN_PASSWORD}+ characters, 1 number, 1 special character)</label>${pwField('np2')}
+          <label>New password (${MIN_PASSWORD}+ characters, 1 uppercase, 1 lowercase, 1 number, 1 special character)</label>${pwField('np2')}
           <label>Confirm new password</label>${pwField('np3')}
           <label class="chk-wrap"><input id="cf" type="checkbox"> I confirm this password</label>
           <button class="btn full" onclick="changePassword()">${ic('key', 16)} Save password</button></div>`;

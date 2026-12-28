@@ -17,6 +17,15 @@ function checkName(value) {
   return '';
 }
 
+// Username: 3-20 characters, sirf letters aur numbers, dono zaroori (jaise ali123)
+function checkUsername(value) {
+  const v = String(value || '').trim();
+  if (!v) return 'Username is required.';
+  if (!/^[A-Za-z0-9]{3,20}$/.test(v)) return 'Username must be 3-20 letters and numbers only (no spaces or symbols).';
+  if (!/[A-Za-z]/.test(v) || !/[0-9]/.test(v)) return 'Username must have both letters and numbers, like ali123.';
+  return '';
+}
+
 function checkEmail(value) {
   const v = String(value || '').trim();
   if (!v) return 'Email is required.';
@@ -48,6 +57,8 @@ function checkPassword(value) {
   if (v.length < MIN_PASSWORD) return 'Password must be at least ' + MIN_PASSWORD + ' characters.';
   if (!/[0-9]/.test(v)) return 'Password must have at least 1 number.';
   if (!/[^A-Za-z0-9]/.test(v)) return 'Password must have at least 1 special character, like @ or !.';
+  if (!/[A-Z]/.test(v)) return 'Password must have at least 1 uppercase letter.';
+  if (!/[a-z]/.test(v)) return 'Password must have at least 1 lowercase letter.';
   return '';
 }
 
@@ -138,5 +149,5 @@ if (typeof document !== 'undefined') {
 
 // server.js isi file ko require karta hai
 if (typeof module !== 'undefined') {
-  module.exports = { MIN_PASSWORD, checkRequired, checkName, checkEmail, checkPassword, checkRoom, checkPhone, checkText, checkSame };
+  module.exports = { MIN_PASSWORD, checkRequired, checkName, checkUsername, checkEmail, checkPassword, checkRoom, checkPhone, checkText, checkSame };
 }

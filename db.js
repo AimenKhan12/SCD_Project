@@ -30,6 +30,9 @@ async function init() {
   `);
   await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login TIMESTAMP');
   await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_number TEXT');
+  await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS username TEXT');
+  // Do log ek hi username na rakh sakein (capital/small ka farq nahi)
+  await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS users_username_unique ON users (LOWER(username))');
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS complaints (

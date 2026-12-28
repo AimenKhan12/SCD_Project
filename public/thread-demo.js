@@ -3,7 +3,8 @@
 const { Worker, isMainThread, workerData, threadId } = require('worker_threads');
 
 if (isMainThread) {
-  // ----- MAIN THREAD -----
+//mainthread 
+
   console.log('Main thread: shuru');
   const t1 = new Worker(__filename, { workerData: 'Thread-1' });   // new Thread("Thread-1")
   const t2 = new Worker(__filename, { workerData: 'Thread-2' });   // new Thread("Thread-2")

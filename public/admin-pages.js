@@ -40,10 +40,10 @@ function table(a, canEdit) {
     let status = badge(c.status);
     if (canEdit) {
       const same = data.staff.filter(s => s.category === c.category);
-      staff = `<select onchange="act(() => api('/complaints/${c.id}/assign', 'PATCH', { staff_id: this.value }), 'Staff changed')">
+      staff = `<select onchange="act(() => api('/complaints/${c.id}/assign', 'PUT', { staff_id: this.value }), 'Staff changed')">
         ${c.assigned_to ? '' : '<option value="">Unassigned</option>'}
         ${same.map(s => `<option value="${s.id}" ${s.id === c.assigned_to ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>`;
-      status = `<select onchange="act(() => api('/complaints/${c.id}/status', 'PATCH', { status: this.value }), 'Status updated')">
+      status = `<select onchange="act(() => api('/complaints/${c.id}/status', 'PUT', { status: this.value }), 'Status updated')">
         ${STATUSES.map(s => `<option ${s === c.status ? 'selected' : ''}>${s}</option>`).join('')}</select>`;
     }
     return `<tr ${rowAttrs(c)}><td>${c.id}</td><td>${ic(CAT_ICON[c.category], 15)} ${esc(c.category)}</td>
@@ -83,14 +83,15 @@ function content() {
     case 'Manage Staff':
       return `<h2>Manage staff</h2><p class="sub">Add one staff member for each category. Staff log in with this email and password.</p>
         <div class="pn">${data.staff.length
-          ? `<table><tr><th>Name</th><th>Email</th><th>Category</th><th>Open work</th><th></th></tr>${data.staff.map(s =>
-            `<tr><td>${esc(s.name)}</td><td>${esc(s.email)}</td><td>${ic(CAT_ICON[s.category], 15)} ${esc(s.category)}</td><td>${s.open_count}</td>
-            <td><button class="btn sm d" onclick="removeStaff(${s.id})">Remove</button></td></tr>`).join('')}</table>`
+          ? `<table><tr><th>Name</th><th>Username</th><th>Email</th><th>Category</th><th>Open work</th><th></th></tr>${data.staff.map(s =>
+            `<tr><td>${esc(s.name)}</td><td>${esc(s.username || '-')}</td><td>${esc(s.email)}</td><td>${ic(CAT_ICON[s.category], 15)} ${esc(s.category)}</td><td>${s.open_count}</td>
+            <td><button class="btn sm o" onclick="editStaff(${s.id})">Edit</button> <button class="btn sm d" onclick="removeStaff(${s.id})">Remove</button></td></tr>`).join('')}</table>`
           : '<p class="empty">No staff yet. Add the first one below.</p>'}</div>
         <div class="pn fm mid"><h3>Add staff member</h3>
           <label>Name</label><input id="an">
+          <label>Username (letters and numbers, e.g. ali123)</label><input id="au" maxlength="20" autocomplete="off">
           <label>Email</label><input id="ae" type="email">
-          <label>Password for this staff member (${MIN_PASSWORD}+ characters, 1 number, 1 special character)</label><input id="ap" type="password">
+          <label>Password for this staff member (${MIN_PASSWORD}+ characters, 1 uppercase, 1 lowercase, 1 number, 1 special character)</label><input id="ap" type="password">
           <label>Category</label><select id="ac">${options(CATEGORIES)}</select>
           <button class="btn full" onclick="addStaff()">${ic('plus', 16)} Add staff</button></div>`;
     case 'Reports': {
@@ -108,7 +109,7 @@ function content() {
         <div class="pn fm mid"><label>New notice</label><textarea id="nn" rows="2" maxlength="300"></textarea>
           <button class="btn full" onclick="postNotice()">${ic('mega', 16)} Post notice</button></div>
         <div class="pn">${data.notices.length
-          ? data.notices.map(n => `<div class="nt">${ic('mega', 16)} ${esc(n.text)}<br><small>${day(n.created_at)}</small></div>`).join('')
+          ? data.notices.map(n => `<div class="nt">${ic('mega', 16)} ${esc(n.text)}<br><small>${day(n.created_at)}</small><br><button class="btn sm o" onclick="editNotice(${n.id})">Edit</button> <button class="btn sm d" onclick="removeNotice(${n.id})">Delete</button></div>`).join('')
           : '<p class="empty">No notices yet.</p>'}</div>`;
     case 'Notifications':
       return `<h2>Notifications</h2><p class="sub">Latest updates.</p>
@@ -118,7 +119,7 @@ function content() {
     case 'Change Password':
       return `<h2>Change password</h2><p class="sub">Use a strong password.</p>
         <div class="pn fm mid"><label>Current password</label>${pwField('op')}
-          <label>New password (${MIN_PASSWORD}+ characters, 1 number, 1 special character)</label>${pwField('np2')}
+          <label>New password (${MIN_PASSWORD}+ characters, 1 uppercase, 1 lowercase, 1 number, 1 special character)</label>${pwField('np2')}
           <label>Confirm new password</label>${pwField('np3')}
           <label class="chk-wrap"><input id="cf" type="checkbox"> I confirm this password</label>
           <button class="btn full" onclick="changePassword()">${ic('key', 16)} Save password</button></div>`;
@@ -149,17 +150,35 @@ async function act(fn, okMessage) {
 const addStaff = () => {
   const ok = validate([
     ['an', checkName($('#an').value)],
+    ['au', checkUsername($('#au').value)],
     ['ae', checkEmail($('#ae').value)],
     ['ap', checkPassword($('#ap').value)]
   ]);
   if (!ok) return;
-  act(() => api('/staff', 'POST', { name: $('#an').value, email: $('#ae').value, password: $('#ap').value, category: $('#ac').value }), 'Staff added');
+  act(() => api('/staff', 'POST', { name: $('#an').value, username: $('#au').value, email: $('#ae').value, password: $('#ap').value, category: $('#ac').value }), 'Staff added');
 };
 const removeStaff = id => confirm('Remove this staff member?') && act(() => api('/staff/' + id, 'DELETE'), 'Staff removed');
 const postNotice = () => {
   if (!validate([['nn', checkText($('#nn').value, 'Notice', 3, 300)]])) return;
   act(() => api('/notices', 'POST', { text: $('#nn').value }), 'Notice posted');
 };
+const editStaff = id => {
+  const s = data.staff.find(x => x.id === id);
+  if (!s) return;
+  editBox('Edit staff member', [
+    { key: 'name', label: 'Name', value: s.name },
+    { key: 'username', label: 'Username', value: s.username || '' },
+    { key: 'email', label: 'Email', value: s.email },
+    { key: 'category', label: 'Category', value: s.category, options: CATEGORIES }
+  ], v => api('/staff/' + id, 'PUT', v));
+};
+const editNotice = id => {
+  const n = data.notices.find(x => x.id === id);
+  if (!n) return;
+  editBox('Edit notice', [{ key: 'text', label: 'Notice', value: n.text, type: 'textarea' }],
+    v => api('/notices/' + id, 'PUT', v));
+};
+const removeNotice = id => confirm('Delete this notice?') && act(() => api('/notices/' + id, 'DELETE'), 'Notice deleted');
 const changePassword = async () => {
   if (!validatePasswordChange()) return;
   try {

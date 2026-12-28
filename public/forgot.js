@@ -7,7 +7,7 @@ $('#root').innerHTML = `
   <label>Email</label><input id="fe" type="email" autocomplete="username">
   <label>Phone number</label><input id="fp" inputmode="numeric" placeholder="03001234567" autocomplete="tel">
 
-  <label>New password (${MIN_PASSWORD}+ characters, 1 number, 1 special character)</label>
+  <label>New password (${MIN_PASSWORD}+ characters, 1 uppercase, 1 lowercase, 1 number, 1 special character)</label>
   <div class="pw-wrap">
     <input id="fn" type="password" autocomplete="new-password">
     <button type="button" class="pw-eye" id="fnb" title="Show password" onclick="eye('fn','fnb')">${ic('eyeoff', 18)}</button>
