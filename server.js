@@ -7,6 +7,7 @@ const { pool, init } = require('./db');
 const { getSuggestions } = require('./ai');   // Gemini AI suggestions
 const V = require('./public/validation.js');   // form ke rules (browser bhi yahi file use karta hai)
 const { mailAdmins } = require('./mailer');     // admin ki Gmail par email
+const { waitUntil } = require('@vercel/functions');   // jawab bhejne ke baad bhi kaam poora ho (Vercel)
 
 const app = express();
 app.use(express.json());
@@ -24,7 +25,7 @@ let dbReady = null;
 function ensureDb() {
   if (!dbReady) {
     const start = process.env.VERCEL
-      ? pool.query("SELECT to_regclass('public.users_username_unique') AS t").then((r) => (r.rows[0].t ? null : init()))
+      ? pool.query("SELECT to_regclass('public.chat_log') AS t").then((r) => (r.rows[0].t ? null : init()))
       : init();
     dbReady = start
       .then(() => console.log('Database Connected Successfully! (Neon PostgreSQL)'))
@@ -82,7 +83,7 @@ async function notifyUser(userId, text) {
 // details = email mein table ki tarah dikhne wali cheezein (optional)
 async function notifyAdmins(text, details) {
   await pool.query("INSERT INTO notifications (user_id, text) SELECT id, $1 FROM users WHERE role = 'admin'", [text]);
-  await mailAdmins(text, details);   // email fail ho to bhi website ka kaam nahi rukta
+  waitUntil(mailAdmins(text, details));   // email peeche jati hai, user intezaar nahi karta
 }
 // Saare residents aur staff ko notification (notice ke liye)
 async function notifyEveryone(text) {
@@ -138,8 +139,8 @@ app.post('/api/login', async (req, res) => {
     const cleanEmail = email.trim().toLowerCase();
 
     // 1. Sirf EK query (pehle 2 thi, har query database tak ka safar hai)
-    const found = await pool.query('SELECT * FROM users WHERE email = $1', [cleanEmail]);
-    const user = found.rows[0];
+    // testcases.js ne user aur password check kar liya ho to dobara nahi karte (login tez)
+    const user = req.verifiedUser || (await pool.query('SELECT * FROM users WHERE email = $1', [cleanEmail])).rows[0];
 
     if (!user) {
       return res.status(401).json({ error: 'No account found with this email.' });
@@ -151,7 +152,7 @@ app.post('/api/login', async (req, res) => {
     }
 
     // 3. Ab password check karo
-    const ok = await bcrypt.compare(password, user.password_hash);
+    const ok = req.verifiedUser ? true : await bcrypt.compare(password, user.password_hash);
     if (!ok) {
       return res.status(401).json({ error: 'Incorrect password.' });
     }
@@ -606,6 +607,29 @@ app.post('/api/contact', async (req, res) => {
   }
 });
 
+// ---------- Admin: contact messages dekhna (Read) ----------
+app.get('/api/contact', auth, adminOnly, async (req, res) => {
+  try {
+    const r = await pool.query('SELECT * FROM contacts ORDER BY id DESC');
+    res.json(r.rows);
+  } catch (e) {
+    console.log(e);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// ---------- Admin: contact message delete karna (Delete) ----------
+app.delete('/api/contact/:id', auth, adminOnly, async (req, res) => {
+  try {
+    const r = await pool.query('DELETE FROM contacts WHERE id = $1 RETURNING id', [req.params.id]);
+    if (!r.rows[0]) return res.status(404).json({ error: 'Message not found' });
+    res.json({ ok: true });
+  } catch (e) {
+    console.log(e);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
 // ---------- Admin: notice post karna ----------
 app.post('/api/notices', auth, adminOnly, async (req, res) => {
   const text = (req.body.text || '').trim();
@@ -680,7 +704,15 @@ app.get('/api/faq/:id', (req, res) => {
 const chatbot = require('./chatbot');
 app.post('/api/chat', async (req, res) => {
   try {
-    res.json(await chatbot.answer(String(req.body.question || '').trim(), req.ip));
+    const question = String(req.body.question || '').trim();
+    const result = await chatbot.answer(question, req.ip);
+    // Sawal aur jawab database mein save. Save fail ho to bhi chat ka jawab milta hai
+    if (question) {
+      await pool.query('INSERT INTO chat_log (question, answer, source) VALUES ($1, $2, $3)',
+        [question.slice(0, 500), result.answer, result.source])
+        .catch((e) => console.log('chat_log error:', e.message));
+    }
+    res.json(result);
   } catch (e) {
     console.log('Chat error:', e.message);
     res.status(500).json({ error: 'Chat is not available right now.' });

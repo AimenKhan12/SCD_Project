@@ -14,6 +14,7 @@ async function load() {
   if (['Dashboard', 'All Complaints', 'Reports'].includes(page)) jobs.complaints = api('/complaints');
   if (['All Complaints', 'Manage Staff', 'Reports'].includes(page)) jobs.staff = api('/staff');
   if (page === 'Notice Board') jobs.notices = api('/notices');
+  if (page === 'Messages') jobs.messages = api('/contact');
   if (page === 'Dashboard') jobs.ai = api('/ai-stats').catch(() => null);   // AI ne kitni problems solve ki
   const keys = Object.keys(jobs);
   const results = await Promise.all(Object.values(jobs));
@@ -111,6 +112,11 @@ function content() {
         <div class="pn">${data.notices.length
           ? data.notices.map(n => `<div class="nt">${ic('mega', 16)} ${esc(n.text)}<br><small>${day(n.created_at)}</small><br><button class="btn sm o" onclick="editNotice(${n.id})">Edit</button> <button class="btn sm d" onclick="removeNotice(${n.id})">Delete</button></div>`).join('')
           : '<p class="empty">No notices yet.</p>'}</div>`;
+    case 'Messages':
+      return `<h2>Messages</h2><p class="sub">Messages sent from the contact form.</p>
+        <div class="pn">${data.messages.length
+          ? data.messages.map(m => `<div class="nt">${ic('mail', 16)} <b>${esc(m.name)}</b> (${esc(m.email)}${m.room ? ', ' + esc(m.room) : ''})<br>${esc(m.message)}<br><small>${new Date(m.created_at).toLocaleString()}</small><br><button class="btn sm d" onclick="removeMessage(${m.id})">Delete</button></div>`).join('')
+          : '<p class="empty">No messages yet.</p>'}</div>`;
     case 'Notifications':
       return `<h2>Notifications</h2><p class="sub">Latest updates.</p>
         <div class="pn">${data.notes.items.length
@@ -179,6 +185,7 @@ const editNotice = id => {
     v => api('/notices/' + id, 'PUT', v));
 };
 const removeNotice = id => confirm('Delete this notice?') && act(() => api('/notices/' + id, 'DELETE'), 'Notice deleted');
+const removeMessage = id => confirm('Delete this message?') && act(() => api('/contact/' + id, 'DELETE'), 'Message deleted');
 const changePassword = async () => {
   if (!validatePasswordChange()) return;
   try {

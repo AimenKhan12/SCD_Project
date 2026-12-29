@@ -88,41 +88,41 @@ describe('SECTION 1: Form field rules', () => {
   // FIELD: Username (signup, add staff)
   it('Username: letters + numbers pass', () => assert.strictEqual(V.checkUsername('ali123'), ''));
   it('Username: khali fail', () => assert.strictEqual(V.checkUsername(''), 'Username is required.'));
-  it('Username: sirf letters fail', () => assert.notStrictEqual(V.checkUsername('alikhan'), ''));
-  it('Username: sirf numbers fail', () => assert.notStrictEqual(V.checkUsername('12345'), ''));
-  it('Username: symbol wala fail', () => assert.notStrictEqual(V.checkUsername('ali@123'), ''));
+  it('Username: sirf letters fail', () => assert.strictEqual(V.checkUsername('alikhan'), 'Username must have both letters and numbers, like ali123.'));
+  it('Username: sirf numbers fail', () => assert.strictEqual(V.checkUsername('12345'), 'Username must have both letters and numbers, like ali123.'));
+  it('Username: symbol wala fail', () => assert.strictEqual(V.checkUsername('ali@123'), 'Username must be 3-20 letters and numbers only (no spaces or symbols).'));
 
   // FIELD: Email (login, signup, forgot, contact, add staff)
   it('Email: sahi email pass', () => assert.strictEqual(V.checkEmail('ali@gmail.com'), ''));
   it('Email: khali fail', () => assert.strictEqual(V.checkEmail(''), 'Email is required.'));
   it('Email: @ ke baghair fail', () => assert.strictEqual(V.checkEmail('ali.gmail.com'), 'Email must contain @.'));
-  it('Email: .comm fail', () => assert.notStrictEqual(V.checkEmail('ali@gmail.comm'), ''));
-  it('Email: domain mein capital fail', () => assert.notStrictEqual(V.checkEmail('ali@Gmail.com'), ''));
+  it('Email: .comm fail', () => assert.strictEqual(V.checkEmail('ali@gmail.comm'), 'Enter a valid email domain like @gmail.com (not .comm).'));
+  it('Email: domain mein capital fail', () => assert.strictEqual(V.checkEmail('ali@Gmail.com'), 'Domain must be in lowercase (e.g., gmail.com, not Gmail.com).'));
 
   // FIELD: Password (signup, forgot, change password, add staff)
   it('Password: sahi password pass', () => assert.strictEqual(V.checkPassword('Test@1234'), ''));
   it('Password: khali fail', () => assert.strictEqual(V.checkPassword(''), 'Password is required.'));
-  it('Password: 8 se chhota fail', () => assert.notStrictEqual(V.checkPassword('A@1'), ''));
+  it('Password: 8 se chhota fail', () => assert.strictEqual(V.checkPassword('A@1'), 'Password must be at least 8 characters.'));
   it('Password: number ke baghair fail', () => assert.strictEqual(V.checkPassword('Abcdefg@'), 'Password must have at least 1 number.'));
-  it('Password: special char ke baghair fail', () => assert.notStrictEqual(V.checkPassword('Abcdefg1'), ''));
+  it('Password: special char ke baghair fail', () => assert.strictEqual(V.checkPassword('Abcdefg1'), 'Password must have at least 1 special character, like @ or !.'));
 
   // FIELD: Room (signup, contact)
   it('Room: sahi room pass', () => assert.strictEqual(V.checkRoom('Block B, Room 12'), ''));
   it('Room: khali fail', () => assert.strictEqual(V.checkRoom(''), 'Room is required.'));
-  it('Room: number ke baghair fail', () => assert.notStrictEqual(V.checkRoom('Block B'), ''));
+  it('Room: number ke baghair fail', () => assert.strictEqual(V.checkRoom('Block B'), 'Room must have a number, like Block B, Room 12.'));
 
   // FIELD: Phone (signup, forgot password)
   it('Phone: 11 digits pass', () => assert.strictEqual(V.checkPhone('03001234567'), ''));
   it('Phone: space/dash chalta hai', () => assert.strictEqual(V.checkPhone('0300-123 4567'), ''));
   it('Phone: khali fail', () => assert.strictEqual(V.checkPhone(''), 'Phone number is required.'));
-  it('Phone: 10 digits fail', () => assert.notStrictEqual(V.checkPhone('0300123456'), ''));
+  it('Phone: 10 digits fail', () => assert.strictEqual(V.checkPhone('0300123456'), 'Phone number must be 11 digits, like 03001234567.'));
 
   // FIELD: Long text (complaint description, contact message, notice)
   it('Text: sahi text pass', () => assert.strictEqual(V.checkText('Tap is leaking', 'Description', 10, 500), ''));
   it('Text: khali fail', () => assert.strictEqual(V.checkText('', 'Description', 10, 500), 'Description is required.'));
-  it('Text: chhota fail', () => assert.notStrictEqual(V.checkText('Help', 'Description', 10, 500), ''));
-  it('Text: sirf numbers fail', () => assert.notStrictEqual(V.checkText('1234567890', 'Description', 10, 500), ''));
-  it('Text: 500 se lamba fail', () => assert.notStrictEqual(V.checkText('a'.repeat(501), 'Description', 10, 500), ''));
+  it('Text: chhota fail', () => assert.strictEqual(V.checkText('Help', 'Description', 10, 500), 'Description must be at least 10 characters.'));
+  it('Text: sirf numbers fail', () => assert.strictEqual(V.checkText('1234567890', 'Description', 10, 500), 'Description must contain letters (not just numbers or symbols).'));
+  it('Text: 500 se lamba fail', () => assert.strictEqual(V.checkText('a'.repeat(501), 'Description', 10, 500), 'Description must be at most 500 characters.'));
 
   // FIELD: Confirm password (change password)
   it('Confirm: same pass', () => assert.strictEqual(V.checkSame('Abc@1234', 'Abc@1234'), ''));

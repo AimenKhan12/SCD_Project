@@ -88,6 +88,17 @@ async function init() {
     )
   `);
 
+  // Chatbot ke sawal aur jawab
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS chat_log (
+      id SERIAL PRIMARY KEY,
+      question TEXT NOT NULL,
+      answer TEXT NOT NULL,
+      source TEXT,
+      created_at TIMESTAMP DEFAULT NOW()
+    )
+  `);
+
   await pool.query(`
     CREATE TABLE IF NOT EXISTS contacts (
       id SERIAL PRIMARY KEY,

@@ -3,6 +3,7 @@
     "test": "node --test tests/project.test.js"
   },
   "dependencies": {
+    "@vercel/functions": "^4.0.8",
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.6",
     "dotenv": "^18.0.8",
