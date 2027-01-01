@@ -176,6 +176,45 @@ const CASES = {
     test('Question is not empty', r => assertTrue(String(r.body.question || '').trim(), 'Please type a question.')),
     test('Question is 2 to 300 characters', r => assertTrue(String(r.body.question).trim().length >= 2 && String(r.body.question).trim().length <= 300, 'Your question must be 2 to 300 characters.'))
   ]},
+  // BUTTON: Edit complaint -> Save changes (Resident)
+  EDIT_COMPLAINT: { title: 'EDIT COMPLAINT FORM', pass: 'Complaint will be updated', tests: [
+    test('User is a resident',    r => assertEqual(r.user.role, 'resident', 'Only residents can edit their complaints'), 403),
+    test('Complaint id is valid', r => assertTrue(isId(r.pathId), 'Invalid complaint id')),
+    test('Description is valid (10-500 chars)', r => assertEqual(V.checkText(r.body.description, 'Description', 10, 500), ''))
+  ]},
+
+  // BUTTON: Edit staff -> Save changes (Admin)
+  EDIT_STAFF: { title: 'EDIT STAFF FORM', pass: 'Staff will be updated', tests: [
+    test('User is admin',     r => assertEqual(r.user.role, 'admin', 'Only admin can do this'), 403),
+    test('Name is valid',     r => assertEqual(V.checkName(r.body.name), '')),
+    test('Username is valid', r => assertEqual(V.checkUsername(r.body.username), '')),
+    test('Email is valid',    r => assertEqual(V.checkEmail(r.body.email), '')),
+    test('Category is valid', r => assertTrue(CATEGORIES.includes(r.body.category), 'Wrong category'))
+  ]},
+
+  // BUTTON: Edit notice -> Save changes (Admin)
+  EDIT_NOTICE: { title: 'EDIT NOTICE FORM', pass: 'Notice will be updated', tests: [
+    test('User is admin', r => assertEqual(r.user.role, 'admin', 'Only admin can do this'), 403),
+    test('Notice text is valid (3-300 chars)', r => assertEqual(V.checkText(String(r.body.text || '').trim(), 'Notice', 3, 300), ''))
+  ]},
+
+  // BUTTON: Delete notice (Admin)
+  DELETE_NOTICE: { title: 'DELETE NOTICE BUTTON', pass: 'Notice will be deleted', tests: [
+    test('User is admin',      r => assertEqual(r.user.role, 'admin', 'Only admin can do this'), 403),
+    test('Notice id is valid', r => assertTrue(isId(r.pathId), 'Invalid id'))
+  ]},
+
+  // BUTTON: Messages menu (Admin)
+  VIEW_MESSAGES: { title: 'MESSAGES PAGE', pass: 'Messages will be shown', tests: [
+    test('User is admin', r => assertEqual(r.user.role, 'admin', 'Only admin can do this'), 403)
+  ]},
+
+  // BUTTON: Delete message (Admin)
+  DELETE_MESSAGE: { title: 'DELETE MESSAGE BUTTON', pass: 'Message will be deleted', tests: [
+    test('User is admin',       r => assertEqual(r.user.role, 'admin', 'Only admin can do this'), 403),
+    test('Message id is valid', r => assertTrue(isId(r.pathId), 'Invalid id'))
+  ]},
+
   // BUTTON: FAQ question click (socket)
   FAQ: { title: 'FAQ QUESTION CLICK', pass: 'Question sent to Java socket server', tests: [
     test('FAQ number is 1 to 10', r => assertTrue(isId(r.pathId) && Number(r.pathId) >= 1 && Number(r.pathId) <= 10, 'Invalid question'))
@@ -204,7 +243,13 @@ const ROUTES = [
   ['POST',   /^\/password$/,                    'CHANGE_PASSWORD',  true],
   ['POST',   /^\/ai-suggest$/,                  'AI_SUGGEST',       true],
   ['POST',   /^\/ai-result$/,                   'AI_RESULT',        true],
-  ['POST',   /^\/notifications\/read$/,         'NOTIF_READ',       true]
+  ['POST',   /^\/notifications\/read$/,         'NOTIF_READ',       true],
+  ['PUT',    /^\/complaints\/([^/]+)$/,         'EDIT_COMPLAINT',   true],
+  ['PUT',    /^\/staff\/([^/]+)$/,              'EDIT_STAFF',       true],
+  ['PUT',    /^\/notices\/([^/]+)$/,            'EDIT_NOTICE',      true],
+  ['DELETE', /^\/notices\/([^/]+)$/,            'DELETE_NOTICE',    true],
+  ['GET',    /^\/contact$/,                     'VIEW_MESSAGES',    true],
+  ['DELETE', /^\/contact\/([^/]+)$/,            'DELETE_MESSAGE',   true]
 ];
 
 // ---------- Terminal mein live dikhane wala hissa (isay badalne ki zaroorat nahi) ----------
@@ -278,6 +323,7 @@ async function middleware(req, res, next) {
     }
   }
   say(`${G}RESULT: ALL TESTS PASSED -> ${set.pass}${X}`);
+  if (key === 'LOGIN') req.verifiedUser = ctx.user;   // server.js dobara password check na kare
   next();
 }
 

@@ -16,6 +16,9 @@
 //   Notice board (admin post) .. SECTION 13     Notifications (bell) ........ SECTION 14
 //   Change Password form ....... SECTION 16     AI suggestion buttons ....... SECTION 17
 //   FAQ (socket) ............... SECTION 18     Form rules (validation.js) .. SECTION 1
+//   Edit complaint ............. SECTION 20     Edit staff .................. SECTION 21
+//   Edit / Delete notice ....... SECTION 22     Messages (view, delete) ..... SECTION 23
+//   Chatbot send ............... SECTION 24     Front-end buttons ........... SECTION 25
 // =====================================================================
 
 const { describe, it, before, after } = require('node:test');
@@ -57,6 +60,7 @@ async function cleanup() {
   await pool.query("DELETE FROM notifications WHERE text LIKE '%Zzunittest%'");
   await pool.query("DELETE FROM notices WHERE text LIKE 'Zzunittest%'");
   await pool.query('DELETE FROM contacts WHERE email = $1', [CONTACT_EMAIL]);
+  await pool.query("DELETE FROM chat_log WHERE question LIKE '%Zzunittest%'").catch(() => {});   // table abhi na bani ho to bhi chale
 }
 
 before(async () => {
@@ -650,3 +654,187 @@ describe('SECTION 19: Update, Delete and error handling', () => {
   });
 });
 
+// =====================================================================
+// SECTION 20: EDIT COMPLAINT (resident, button: Edit -> Save changes)
+// =====================================================================
+describe('SECTION 20: Edit complaint', () => {
+  // PRE: complaint Pending ho | POST: nayi description save ho jati hai
+  const change = { priority: 'Urgent', visit_time: 'Morning', description: 'Zzunittest wifi is still not working' };
+  let id;
+  before(async () => {
+    const r = await call('POST', '/api/complaints', { category: 'Internet', description: 'Zzunittest complaint to edit' }, resToken);
+    id = r.data.id;
+  });
+  it('Edit complaint: chhoti description -> 400', async () => {
+    const r = await call('PUT', '/api/complaints/' + id, { ...change, description: 'bad' }, resToken);
+    assert.strictEqual(r.status, 400);
+  });
+  it('Edit complaint: admin edit nahi kar sakta -> 403', async () => {
+    const r = await call('PUT', '/api/complaints/' + id, change, adminToken);
+    assert.strictEqual(r.status, 403);
+  });
+  it('Edit complaint: sahi data -> update ho jati hai', async () => {
+    const r = await call('PUT', '/api/complaints/' + id, change, resToken);
+    assert.strictEqual(r.status, 200);
+    const list = await call('GET', '/api/complaints', null, resToken);
+    assert.strictEqual(list.data.find(c => c.id === id).description, change.description);
+  });
+});
+
+// =====================================================================
+// SECTION 21: EDIT STAFF (admin, button: Edit -> Save changes)
+// =====================================================================
+describe('SECTION 21: Edit staff', () => {
+  // PRE: staff maujood ho | POST: naya naam list mein nazar aata hai
+  const person = { name: 'Zzunittest Editor', username: 'zzedit123', email: STAFF.email, category: 'Cleaning' };
+  let id;
+  before(async () => {
+    await call('POST', '/api/staff', { ...person, password: 'Staff@1234' }, adminToken);
+    id = (await call('GET', '/api/staff', null, adminToken)).data.find(s => s.email === STAFF.email).id;
+  });
+  after(async () => { await call('DELETE', '/api/staff/' + id, null, adminToken); });
+
+  it('Edit staff: galat username -> 400', async () => {
+    const r = await call('PUT', '/api/staff/' + id, { ...person, username: 'abc' }, adminToken);
+    assert.strictEqual(r.status, 400);
+  });
+  it('Edit staff: resident ko ijazat nahi -> 403', async () => {
+    const r = await call('PUT', '/api/staff/' + id, person, resToken);
+    assert.strictEqual(r.status, 403);
+  });
+  it('Edit staff: sahi data -> naam badal jata hai', async () => {
+    const r = await call('PUT', '/api/staff/' + id, { ...person, name: 'Zzunittest Renamed' }, adminToken);
+    assert.strictEqual(r.status, 200);
+    const list = await call('GET', '/api/staff', null, adminToken);
+    assert.strictEqual(list.data.find(s => s.id === id).name, 'Zzunittest Renamed');
+  });
+});
+
+// =====================================================================
+// SECTION 22: EDIT / DELETE NOTICE (admin buttons)
+// =====================================================================
+describe('SECTION 22: Edit and delete notice', () => {
+  // PRE: notice post ho chuka ho | POST: badalta hai, phir gayab
+  let id;
+  before(async () => {
+    await call('POST', '/api/notices', { text: 'Zzunittest notice to change' }, adminToken);
+    id = (await call('GET', '/api/notices', null, adminToken)).data.find(n => n.text === 'Zzunittest notice to change').id;
+  });
+  it('Edit notice: chhota text -> 400', async () => {
+    assert.strictEqual((await call('PUT', '/api/notices/' + id, { text: 'a' }, adminToken)).status, 400);
+  });
+  it('Edit notice: sahi text -> 200', async () => {
+    assert.strictEqual((await call('PUT', '/api/notices/' + id, { text: 'Zzunittest changed notice' }, adminToken)).status, 200);
+  });
+  it('Delete notice: resident nahi kar sakta -> 403', async () => {
+    assert.strictEqual((await call('DELETE', '/api/notices/' + id, null, resToken)).status, 403);
+  });
+  it('Delete notice: admin delete karta hai -> 200', async () => {
+    assert.strictEqual((await call('DELETE', '/api/notices/' + id, null, adminToken)).status, 200);
+  });
+});
+
+// =====================================================================
+// SECTION 23: MESSAGES PAGE (admin: view aur delete)
+// =====================================================================
+describe('SECTION 23: Contact messages', () => {
+  // PRE: contact form se message aaya ho | POST: delete ke baad list mein nahi
+  let id;
+  before(async () => {
+    await call('POST', '/api/contact', { name: 'Zzunittest Contact', email: CONTACT_EMAIL, message: 'Zzunittest message for admin page' });
+  });
+  it('Messages: resident nahi dekh sakta -> 403', async () => {
+    assert.strictEqual((await call('GET', '/api/contact', null, resToken)).status, 403);
+  });
+  it('Messages: admin ko message nazar aata hai', async () => {
+    const mine = (await call('GET', '/api/contact', null, adminToken)).data.find(m => m.email === CONTACT_EMAIL);
+    assert.ok(mine);
+    id = mine.id;
+  });
+  it('Delete message: resident nahi kar sakta -> 403', async () => {
+    assert.strictEqual((await call('DELETE', '/api/contact/' + id, null, resToken)).status, 403);
+  });
+  it('Delete message: admin delete karta hai -> 200', async () => {
+    assert.strictEqual((await call('DELETE', '/api/contact/' + id, null, adminToken)).status, 200);
+  });
+});
+
+// =====================================================================
+// SECTION 24: CHATBOT (button: Send)
+// =====================================================================
+describe('SECTION 24: Chatbot', () => {
+  it('Chat: khali sawal -> 400', async () => {
+    assert.strictEqual((await call('POST', '/api/chat', { question: '' })).status, 400);
+  });
+  it('Chat: emergency sawal -> safety jawab', async () => {
+    const r = await call('POST', '/api/chat', { question: 'Zzunittest there is a fire' });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.data.source, 'safety');
+  });
+});
+
+// =====================================================================
+// SECTION 25: FRONT-END BUTTONS (public/app.js). Ye browser ka code hai,
+// isliye yahan nakli (fake) localStorage aur page bana kar chalate hain
+// =====================================================================
+describe('SECTION 25: Front-end buttons', () => {
+  const fs = require('node:fs');
+  const vm = require('node:vm');
+  const path = require('node:path');
+
+  const store = {};   // nakli localStorage
+  const browser = {
+    localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } },
+    location: { href: '' },
+    document: { querySelector: () => null, body: {} },
+    MutationObserver: class { observe() {} }
+  };
+  const code = fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8');
+  const app2 = vm.runInNewContext(code + ';({ home, esc, saveSession, logout, searchBar, problemText })', browser);
+
+  it('Login button: har role apne panel par jata hai', () => {
+    assert.strictEqual(app2.home({ role: 'admin' }), '/admin.html');
+    assert.strictEqual(app2.home({ role: 'staff' }), '/staff.html');
+    assert.strictEqual(app2.home({ role: 'resident' }), '/resident.html');
+  });
+  it('Logout button: token hat jata hai aur login page khulta hai', () => {
+    app2.saveSession({ token: 'abc', user: { id: 1 } });
+    app2.logout();
+    assert.strictEqual(store.token, undefined);
+    assert.strictEqual(browser.location.href, '/login.html');
+  });
+  it('Search / Filter / Sort bar ban jati hai', () => {
+    const html = app2.searchBar();
+    assert.ok(html.includes('id="sq"') && html.includes('id="sf"') && html.includes('id="ss"'));
+  });
+  it('Security: HTML tags screen par code ban kar nahi chalte', () => {
+    assert.strictEqual(app2.esc('<b>'), '&lt;b&gt;');
+  });
+});
+
+// =====================================================================
+// SECTION 26: SOCKET FAQ ke jawab (faq-server.js, Server.java ka Node version)
+// =====================================================================
+describe('SECTION 26: Socket FAQ answers', () => {
+  const faq = require('../faq-server.js');
+  // PRE: sawal "number:" ki shakal mein aaye | POST: sahi jawab wapas mile
+  it('Socket: FAQ number 2 -> complaint wala jawab', () => assert.ok(faq.handle('2:').response.startsWith('Choose a category')));
+  it('Socket: likha hua sawal -> keyword se jawab', () => assert.ok(faq.handle('12:how do I reset my password').response.includes('Forgot password')));
+  it('Socket: anjaan sawal -> NOMATCH', () => assert.strictEqual(faq.handle('12:zzz').response, 'NOMATCH'));
+  it('Socket: 11 -> connection band', () => assert.strictEqual(faq.handle('11:').exit, true));
+  it('Socket: galat format -> error', () => assert.ok(faq.handle('abc').response.startsWith('Invalid format')));
+});
+
+// =====================================================================
+// SECTION 27: THREAD (overdue-worker.js alag thread mein chalta hai)
+// =====================================================================
+describe('SECTION 27: Background thread', () => {
+  it('Thread: Overdue thread start hota hai', async () => {
+    const { Worker } = require('node:worker_threads');
+    const path = require('node:path');
+    const t = new Worker(path.join(__dirname, '../overdue-worker.js'), { workerData: { name: 'Test-Thread' }, stdout: true });
+    await new Promise((ok, fail) => { t.once('online', ok); t.once('error', fail); });
+    assert.ok(t.threadId > 0);
+    await t.terminate();   // test ke baad thread band
+  });
+});

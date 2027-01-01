@@ -741,7 +741,7 @@ if (require.main === module) {
 
   // ---------- MULTITHREADING: background thread start karna ----------
   const { Worker } = require('worker_threads');
-  console.log('Main thread: server chal raha hai, ab doosra thread bana raha hoon...');
+  console.log('Main thread: server working, ab doosra thread bana raha hoon...');
   const t = new Worker(path.join(__dirname, 'overdue-worker.js'), { workerData: { name: 'Overdue-Thread' } }); // NEW thread
   t.on('online', () => console.log('Main thread: Overdue-Thread start ho gaya (Running)'));
   t.on('error',  (e) => console.log('Main thread: Overdue-Thread error:', e.message));
