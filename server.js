@@ -53,6 +53,12 @@ function safeUser(u) {
   return { id: u.id, name: u.name, username: u.username, email: u.email, role: u.role, room: u.room, category: u.category };
 }
 
+// Email save waisi hi hoti hai jaisi likhi gayi. Par Ali@ aur ali@ se do account na banein
+async function emailTaken(email, myId = 0) {
+  const r = await pool.query('SELECT 1 FROM users WHERE LOWER(email) = LOWER($1) AND id <> $2', [email.trim(), myId]);
+  return r.rows.length > 0;
+}
+
 // Token check karta hai
 function auth(req, res, next) {
   try {
@@ -98,13 +104,14 @@ app.post('/api/signup', async (req, res) => {
     // Rules validation.js mein hain. Pehli galti ka message wapas jata hai
     const err = V.checkName(name) || V.checkUsername(username) || V.checkRoom(room) || V.checkPhone(phone) || V.checkEmail(email) || V.checkPassword(password);
     if (err) return res.status(400).json({ error: err });
+    if (await emailTaken(email)) return res.status(400).json({ error: 'This email is already registered' });
 
     const cleanPhone = phone.replace(/[\s-]/g, '');   // (NAYA) sirf digits save hote hain
 
     const hash = await bcrypt.hash(password, 10);
     const result = await pool.query(
       'INSERT INTO users (name, email, password_hash, role, room, phone_number, username, last_login) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW()) RETURNING *',
-      [name.trim(), email.trim().toLowerCase(), hash, 'resident', room.trim(), cleanPhone, username.trim()]
+      [name.trim(), email.trim(), hash, 'resident', room.trim(), cleanPhone, username.trim()]
     );
     const user = result.rows[0];
 
@@ -132,21 +139,22 @@ app.post('/api/login', async (req, res) => {
   try {
     const { email, password, role } = req.body;
 
-    // Login par sirf email format aur khali password check hota hai
-    const err = V.checkEmail(email) || (password ? '' : 'Password is required.');
+    // "email" field mein email ya username dono aa sakte hain
+    const err = V.checkLoginId(email, role) || (password ? '' : 'Password is required.');
     if (err) return res.status(400).json({ error: err });
 
-    const cleanEmail = email.trim().toLowerCase();
+    // Email ya username BILKUL waisa hona chahiye jaisa account banate waqt likha tha
+    const column = email.includes('@') ? 'email' : 'username';
 
     // 1. Sirf EK query (pehle 2 thi, har query database tak ka safar hai)
     // testcases.js ne user aur password check kar liya ho to dobara nahi karte (login tez)
-    const user = req.verifiedUser || (await pool.query('SELECT * FROM users WHERE email = $1', [cleanEmail])).rows[0];
+    const user = req.verifiedUser || (await pool.query(`SELECT * FROM users WHERE ${column} = $1`, [email])).rows[0];
 
     if (!user) {
-      return res.status(401).json({ error: 'No account found with this email.' });
+      return res.status(401).json({ error: `No account found with this ${column === 'email' ? 'email' : 'username'}.` });
     }
 
-    // 2. Email mil gayi, par role galat select kiya
+    // 2. Account mil gaya, par role galat select kiya
     if (user.role !== role) {
       return res.status(401).json({ error: 'Wrong role selected for this account.' });
     }
@@ -184,7 +192,7 @@ app.post('/api/forgot-password', async (req, res) => {
       `SELECT id, password_hash FROM users
        WHERE email = $1 AND role = 'resident'
          AND regexp_replace(COALESCE(phone_number, ''), '\\D', '', 'g') = $2`,
-      [email.trim().toLowerCase(), cleanPhone]
+      [email, cleanPhone]
     );
     const user = r.rows[0];
     if (!user) return res.status(400).json({ error: 'Email and phone number do not match.' });
@@ -223,11 +231,12 @@ app.post('/api/staff', auth, adminOnly, async (req, res) => {
     const err = V.checkName(name) || V.checkUsername(username) || V.checkEmail(email) || V.checkPassword(password)
       || (CATEGORIES.includes(category) ? '' : 'Wrong category');
     if (err) return res.status(400).json({ error: err });
+    if (await emailTaken(email)) return res.status(400).json({ error: 'This email is already registered' });
 
     const hash = await bcrypt.hash(password, 10);
     const r = await pool.query(
       'INSERT INTO users (name, email, password_hash, role, category, username) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
-      [name.trim(), email.trim().toLowerCase(), hash, 'staff', category, username.trim()]
+      [name.trim(), email.trim(), hash, 'staff', category, username.trim()]
     );
 
     // Naye staff ko welcome
@@ -247,13 +256,14 @@ app.put('/api/staff/:id', auth, adminOnly, async (req, res) => {
     const { name, username, email, category } = req.body;
     const err = V.checkName(name) || V.checkUsername(username) || V.checkEmail(email) || (CATEGORIES.includes(category) ? '' : 'Wrong category');
     if (err) return res.status(400).json({ error: err });
+    if (await emailTaken(email, Number(req.params.id))) return res.status(400).json({ error: 'This email is already registered' });
 
     const id = Number(req.params.id);
     const old = await pool.query("SELECT category FROM users WHERE id = $1 AND role = 'staff'", [id]);
     if (!old.rows[0]) return res.status(404).json({ error: 'Staff not found' });
 
     await pool.query("UPDATE users SET name = $1, email = $2, category = $3, username = $5 WHERE id = $4 AND role = 'staff'",
-      [name.trim(), email.trim().toLowerCase(), category, id, username.trim()]);
+      [name.trim(), email.trim(), category, id, username.trim()]);
 
     // Category badli to is ka baaki kaam purani category ke sab se free staff ko do
     const oldCategory = old.rows[0].category;

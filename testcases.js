@@ -55,12 +55,14 @@ const CASES = {
 
   // BUTTON: Login (Login form). PRE-CONDITION: pehle ye saare test pass hon, phir login
   LOGIN: { title: 'LOGIN FORM', pass: 'Login successful', tests: [
-    test('Email format is valid', r => assertEqual(V.checkEmail(r.body.email), '')),
+    test('Email or username format is valid', r => assertEqual(V.checkLoginId(r.body.email, r.body.role), '')),
     test('Password is not empty', r => assertTrue(r.body.password, 'Password is required.')),
     test('Account exists in database', async (r, ctx) => {
-      const found = await pool.query('SELECT * FROM users WHERE email = $1', [r.body.email.trim().toLowerCase()]);
+      // Email ya username BILKUL waisa hona chahiye (capital, small, space sab)
+      const column = r.body.email.includes('@') ? 'email' : 'username';
+      const found = await pool.query(`SELECT * FROM users WHERE ${column} = $1`, [r.body.email]);
       ctx.user = found.rows[0];
-      assertTrue(ctx.user, 'No account found with this email.');
+      assertTrue(ctx.user, `No account found with this ${column === 'email' ? 'email' : 'username'}.`);
     }, 401),
     test('Selected role is correct', (r, ctx) =>
       assertEqual(ctx.user.role, r.body.role, 'Wrong role selected for this account.'), 401),

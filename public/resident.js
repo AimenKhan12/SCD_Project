@@ -139,9 +139,11 @@ const bellHtml = () => `${ic('bell', 21)}${data.notes.unread ? `<i>${data.notes.
 document.querySelectorAll('[data-ic]').forEach(el => el.innerHTML = ic(el.dataset.ic, el.dataset.size || 18));
 $('#logo-box').innerHTML = LOGO;
 $('#side-name').textContent = me.name;
-$('#side-room').textContent = me.room || 'Resident';
+const uname = me.username ? '@' + me.username + ' · ' : '';   // naam ke neeche username
+$('#side-room').textContent = uname + (me.room || 'Resident');
 $('#top-name').textContent = me.name;
-$('#top-room').textContent = me.room || 'resident';
+$('#top-room').textContent = me.username ? '@' + me.username : me.room || 'resident';
+$('#top-room').style.textTransform = 'none';   // username jaisa likha hai waisa dikhe
 $('#av').textContent = me.name.split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
 
 // Menu par click: page kholo

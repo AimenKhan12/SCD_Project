@@ -8,6 +8,10 @@ const badge = s => `<span class="bd ${s.replace(' ', '-')}">${s}</span>`;
 const day = d => new Date(d).toLocaleDateString();
 const options = list => list.map(x => `<option>${x}</option>`).join('');
 
+// Browser saved email/password khud na bhare: field click karne par hi likhne ke qabil hoti hai
+const NO_FILL = 'readonly onfocus="this.readOnly = false"';
+const newPwField = id => pwField(id).replace('type="password"', `type="password" autocomplete="new-password" ${NO_FILL}`);
+
 // Sirf wahi data lo jo page ko chahiye
 async function load() {
   const jobs = { notes: api('/notifications') };
@@ -89,10 +93,12 @@ function content() {
             <td><button class="btn sm o" onclick="editStaff(${s.id})">Edit</button> <button class="btn sm d" onclick="removeStaff(${s.id})">Remove</button></td></tr>`).join('')}</table>`
           : '<p class="empty">No staff yet. Add the first one below.</p>'}</div>
         <div class="pn fm mid"><h3>Add staff member</h3>
-          <label>Name</label><input id="an">
-          <label>Username (letters and numbers, e.g. ali123)</label><input id="au" maxlength="20" autocomplete="off">
-          <label>Email</label><input id="ae" type="email">
-          <label>Password for this staff member (${MIN_PASSWORD}+ characters, 1 uppercase, 1 lowercase, 1 number, 1 special character)</label><input id="ap" type="password">
+          <label>Name</label><input id="an" autocomplete="off">
+          <label>Username (letters and numbers, e.g. ali123)</label><input id="au" maxlength="20" autocomplete="off" ${NO_FILL}>
+          <label>Email</label><input id="ae" type="email" autocomplete="off" ${NO_FILL}>
+          <label>Password for this staff member (${MIN_PASSWORD}+ characters, 1 uppercase, 1 lowercase, 1 number, 1 special character)</label>${newPwField('ap')}
+          <label>Confirm password</label>${newPwField('ap2')}
+          <label class="chk-wrap"><input id="acf" type="checkbox"> I confirm this password</label>
           <label>Category</label><select id="ac">${options(CATEGORIES)}</select>
           <button class="btn full" onclick="addStaff()">${ic('plus', 16)} Add staff</button></div>`;
     case 'Reports': {
@@ -158,7 +164,9 @@ const addStaff = () => {
     ['an', checkName($('#an').value)],
     ['au', checkUsername($('#au').value)],
     ['ae', checkEmail($('#ae').value)],
-    ['ap', checkPassword($('#ap').value)]
+    ['ap', checkPassword($('#ap').value)],
+    ['ap2', checkSame($('#ap').value, $('#ap2').value)],
+    ['acf', $('#acf').checked ? '' : 'Please tick the box to confirm.']
   ]);
   if (!ok) return;
   act(() => api('/staff', 'POST', { name: $('#an').value, username: $('#au').value, email: $('#ae').value, password: $('#ap').value, category: $('#ac').value }), 'Staff added');

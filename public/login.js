@@ -15,7 +15,7 @@ function draw() {
   
     <p class="sub">Choose your role, then log in.</p>
     <div class="roles">${['resident', 'staff', 'admin'].map(r => `<div class="role ${r === role ? 'on' : ''}" onclick="pick('${r}')"><b>${ic(ROLE_ICON[r], 30)}</b><span>${r[0].toUpperCase() + r.slice(1)}</span></div>`).join('')}</div>
-    <label>Email</label><input id="em" type="email">
+    <label>${role === 'admin' ? 'Email' : 'Email or Username'}</label><input id="em" autocomplete="username" autocapitalize="none">
     <label>Password</label>
     <div class="pw-wrap">
       <input id="pw" type="password">
@@ -35,7 +35,7 @@ function draw() {
   </div></div>`;
 }
 
-// Role badalne par email na mite
+// Role badalne par email/username na mite
 function pick(r) {
   const e = $('#em').value;
   role = r;
@@ -57,9 +57,9 @@ async function doLogin() {
   if (btn.disabled) return;                 // pehle se login chal raha hai
   $('#er').textContent = '';
 
-  // Login par sirf khali aur email format check hota hai (password ka rule nahi)
+  // Login par sirf email/username ka format aur khali password check hota hai
   const ok = validate([
-    ['em', checkEmail($('#em').value)],
+    ['em', checkLoginId($('#em').value, role)],
     ['pw', $('#pw').value ? '' : 'Password is required.']
   ]);
   if (!ok) return;

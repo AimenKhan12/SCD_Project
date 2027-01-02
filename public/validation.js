@@ -26,6 +26,14 @@ function checkUsername(value) {
   return '';
 }
 
+// Login ki ek hi field: "@" ho to email, warna username (admin sirf email se)
+function checkLoginId(value, role) {
+  const v = String(value || '').trim();
+  if (role === 'admin') return checkEmail(v);
+  if (!v) return 'Email or username is required.';
+  return v.includes('@') ? checkEmail(v) : checkUsername(v);
+}
+
 function checkEmail(value) {
   const v = String(value || '').trim();
   if (!v) return 'Email is required.';
@@ -149,5 +157,5 @@ if (typeof document !== 'undefined') {
 
 // server.js isi file ko require karta hai
 if (typeof module !== 'undefined') {
-  module.exports = { MIN_PASSWORD, checkRequired, checkName, checkUsername, checkEmail, checkPassword, checkRoom, checkPhone, checkText, checkSame };
+  module.exports = { MIN_PASSWORD, checkRequired, checkName, checkUsername, checkLoginId, checkEmail, checkPassword, checkRoom, checkPhone, checkText, checkSame };
 }

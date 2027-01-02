@@ -195,6 +195,35 @@ describe('SECTION 3: Login form', () => {
     const r = await call('POST', '/api/login', { email: RES.email, password: RES.password, role: 'admin' });
     assert.strictEqual(r.status, 401);
   });
+  it('Login: username se bhi login ho', async () => {
+    const r = await call('POST', '/api/login', { email: RES.username, password: RES.password, role: 'resident' });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.data.user.username, RES.username);
+  });
+  it('Login: username capital/small ya space alag ho -> 401', async () => {
+    for (const email of [RES.username.toUpperCase(), ' ' + RES.username, RES.username + ' ']) {
+      const r = await call('POST', '/api/login', { email, password: RES.password, role: 'resident' });
+      assert.strictEqual(r.status, 401);
+    }
+  });
+  it('Login: email capital/small ya space alag ho -> 401', async () => {
+    for (const email of [RES.email.toUpperCase().replace('@GMAIL.COM', '@gmail.com'), ' ' + RES.email]) {
+      const r = await call('POST', '/api/login', { email, password: RES.password, role: 'resident' });
+      assert.strictEqual(r.status, 401);
+    }
+  });
+  it('Signup: wahi email capital mein dobara -> "already registered"', async () => {
+    const r = await call('POST', '/api/signup', { ...RES, username: 'zzother123', email: 'ZZ' + RES.email.slice(2) });
+    assert.strictEqual(r.data.error, 'This email is already registered');
+  });
+  it('Login: ghalat username -> 401', async () => {
+    const r = await call('POST', '/api/login', { email: 'zznobody999', password: 'Test@1234', role: 'resident' });
+    assert.strictEqual(r.data.error, 'No account found with this username.');
+  });
+  it('Login: admin sirf email se -> 400', async () => {
+    const r = await call('POST', '/api/login', { email: RES.username, password: RES.password, role: 'admin' });
+    assert.strictEqual(r.status, 400);
+  });
   it('Login: galat email format -> 400', async () => {
     const r = await call('POST', '/api/login', { email: 'abc', password: 'x', role: 'resident' });
     assert.strictEqual(r.status, 400);
@@ -312,6 +341,8 @@ describe('SECTION 6: Admin add staff', () => {
     assert.strictEqual(r.status, 403);
   });
   it('Staff login: nayi staff login kar sakti hai', async () => {
+    const byName = await call('POST', '/api/login', { email: STAFF.username, password: STAFF.password, role: 'staff' });
+    assert.strictEqual(byName.status, 200);   // staff username se bhi login kare
     const r = await call('POST', '/api/login', { email: STAFF.email, password: STAFF.password, role: 'staff' });
     assert.strictEqual(r.status, 200);
     staffToken = r.data.token;
