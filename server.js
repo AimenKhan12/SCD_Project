@@ -415,9 +415,9 @@ app.post('/api/complaints', auth, async (req, res) => {
     }
 
     // Resident, staff aur admin teeno ko notification (admin ko email bhi)
-    await notifyUser(req.user.id, `Your ${label(category, id)} was submitted.`);
-    await notifyUser(staffId, `New ${label(category, id)} was assigned to you.`);
-    const who = await pool.query('SELECT name, room FROM users WHERE id = $1', [req.user.id]);
+    const [, , who] = await Promise.all([notifyUser(req.user.id, `Your ${label(category, id)} was submitted.`),
+      notifyUser(staffId, `New ${label(category, id)} was assigned to you.`),
+      pool.query('SELECT name, room FROM users WHERE id = $1', [req.user.id])]);
     await notifyAdmins(`New ${label(category, id)} from ${who.rows[0].name} (${who.rows[0].room}).`, {
       Complaint: label(category, id),
       Resident: who.rows[0].name,

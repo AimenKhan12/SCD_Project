@@ -145,3 +145,7 @@ setInterval(async () => {
 }, 15000);
 
 render();
+
+// ===== SPEED: pehle se loaded data foran dikhao =====
+const loadAndDraw = render;
+render = function () { showCachedFirst(content, !!data.notes); return loadAndDraw(); };

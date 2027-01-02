@@ -6,7 +6,7 @@ const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl: { rejectUnauthorized: false },
   max: 5,
-  idleTimeoutMillis: 30000,       // 30 seconds
+  idleTimeoutMillis: 300000,      // 5 minute
   connectionTimeoutMillis: 30000, // 30 seconds (taake Neon cold start par timeout na ho!)
   keepAlive: true
 });

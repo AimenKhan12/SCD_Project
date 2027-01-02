@@ -186,3 +186,22 @@ function applySearch() {
 
 // Page ka content badalte hi (auto refresh bhi) search/filter/sort dobara lagao
 new MutationObserver(applySearch).observe($('#content') || document.body, { childList: true });
+
+// ===== SPEED: button dabate hi "busy" dikhe aur double click na ho =====
+const sendRequest = api;
+api = async function (path, method = 'GET', body) {
+  const el = method !== 'GET' && typeof document !== 'undefined' ? document.activeElement : null;
+  const btn = el && el.tagName === 'BUTTON' ? el : null;
+  if (btn) { btn.disabled = true; btn.style.opacity = '0.6'; document.body.style.cursor = 'progress'; }
+  try { return await sendRequest(path, method, body); }
+  finally { if (btn) { btn.disabled = false; btn.style.opacity = ''; document.body.style.cursor = ''; } }
+};
+
+// ===== SPEED: panel badalte hi purana data foran dikhao, naya data peeche load ho =====
+function showCachedFirst(draw, ready) {
+  try {
+    if (!ready) return;
+    const html = draw();
+    if (!/<textarea|<input(?![^>]*id="sq")/.test(html)) $('#content').innerHTML = html;   // form wale page ko nahi chhedte
+  } catch (e) { /* is page ka data abhi nahi aaya */ }
+}
